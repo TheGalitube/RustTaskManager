@@ -132,16 +132,21 @@ const NARROWEST: f32 = 40.0;
 const GRIP: f32 = 6.0;
 
 /// Fits columns into the window: spare room goes to the columns with `grow`, missing room is
-/// taken from all columns by how far they are from their minimum.
+/// taken from the widest columns first, so short texts stay readable.
 fn fit(natural: &[f32], min: &[f32], grow: &[f32], avail: f32) -> Vec<f32> {
     let sum: f32 = natural.iter().sum();
     if sum <= avail {
         let total: f32 = grow.iter().sum::<f32>().max(1.0);
         return natural.iter().zip(grow).map(|(n, g)| n + (avail - sum) * g / total).collect();
     }
-    let slack: f32 = natural.iter().zip(min).map(|(n, m)| (n - m).max(0.0)).sum();
-    let k = if slack > 0.0 { ((sum - avail) / slack).min(1.0) } else { 0.0 };
-    natural.iter().zip(min).map(|(n, m)| n - (n - m).max(0.0) * k).collect()
+    // No column is wider than `limit`, except for its minimum.
+    let cut = |limit: f32| natural.iter().zip(min).map(move |(n, m)| n.min(limit.max(*m)));
+    let (mut low, mut high) = (0.0, natural.iter().copied().fold(0.0, f32::max));
+    for _ in 0..24 {
+        let limit = (low + high) / 2.0;
+        if cut(limit).sum::<f32>() > avail { high = limit } else { low = limit }
+    }
+    cut(low).collect()
 }
 
 /// Moves the right border of column `i` by `dx`. The columns next to it give or take the room,

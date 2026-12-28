@@ -1,7 +1,8 @@
 @echo off
 rem Gives Ctrl+Shift+Esc back to the Windows Task Manager.
-rem Works without RustTaskManager, even if its files are gone. Needs administrator rights.
+rem Works without RustTaskManager, even if its files are gone.
 rem   /check   only show the current state, change nothing
+rem Asks for administrator rights by itself.
 setlocal EnableExtensions DisableDelayedExpansion
 set "REG=%SystemRoot%\System32\reg.exe"
 set "IFEO=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe"
@@ -26,10 +27,17 @@ if /i "%~1"=="/check" (
 
 rem fltmc needs administrator rights and, unlike "net session", no running service.
 "%SystemRoot%\System32\fltmc.exe" >nul 2>&1
-if errorlevel 1 (
-  echo Please right-click this file and choose "Run as administrator".
-  set "RC=5" & goto :end
-)
+if not errorlevel 1 goto :admin
+rem Started normally: ask Windows for administrator rights and run again in a new window.
+if /i "%~1"=="/elevated" goto :noadmin
+set "SELF=%~f0"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "try { Start-Process -FilePath $env:SELF -ArgumentList '/elevated' -Verb RunAs -ErrorAction Stop } catch { exit 5 }"
+if not errorlevel 1 exit /b 0
+:noadmin
+echo Administrator rights are needed. Please right-click this file and choose "Run as administrator".
+set "RC=5" & goto :end
+
+:admin
 
 rem Put back a replacement that was active before ours, otherwise remove the value.
 set "OLDTYPE=" & set "OLD="
@@ -55,5 +63,5 @@ if not errorlevel 1 (
 echo Done. Ctrl+Shift+Esc opens the Windows Task Manager again.
 set "RC=0"
 :end
-if "%~1"=="" pause
+if /i not "%~1"=="/check" pause
 exit /b %RC%

@@ -38,7 +38,7 @@ program is already running) was tested on Windows 11 build 26200.
 
 ## Original Task Manager while replaced
 
-The Windows Task Manager starts itself a second time to gain its rights, and that second start would be
-redirected too. `--original` therefore removes the registry value for a few seconds, waits for the window
+The Windows Task Manager seems to start itself a second time to gain its rights, and that second start
+would be redirected too. `--original` therefore removes the registry value for a few seconds, waits for the window
 and writes the value back. This needs administrator rights. If the computer fails in between, the Windows
 Task Manager simply stays in charge.

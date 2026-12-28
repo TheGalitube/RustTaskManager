@@ -1,4 +1,5 @@
 //! Drives the complete interface with live data of the machine the tests run on.
+use egui::{Event, Modifiers, PointerButton, pos2};
 use rtm::config::{Config, LangChoice, Page, Paths, Theme};
 use rtm::ui::headless::Headless;
 use std::sync::{RwLock, RwLockReadGuard};
@@ -70,6 +71,53 @@ fn every_page_renders_in_both_languages_and_themes() {
         let dir = h.app.paths.dir.clone();
         drop(h);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// A column border stays under the pointer, in both directions, and the table keeps its width.
+#[test]
+fn column_borders_follow_the_pointer() {
+    let _guard = shares_language();
+    let cfg = Config { language: LangChoice::En, ..Default::default() };
+    let mut h = open("columns", cfg, Page::Details, [1120, 760], 1.0);
+    h.app.toggle_pause();
+    h.settle();
+    let y = 107.0;
+    h.click(pos2(250.0, y), PointerButton::Secondary, Modifiers::NONE);
+    assert!(h.click_text("Fit all columns to contents"), "no menu entry");
+    h.settle();
+    let order = ["name", "pid", "status", "user", "cpu", "memory", "arch", "description"];
+    // Right end of every column; the table starts next to the sidebar.
+    let borders = |h: &Headless| -> Vec<f32> {
+        let widths = &h.app.cfg.tables["details"].widths;
+        assert_eq!(widths.len(), order.len(), "{widths:?}");
+        order
+            .iter()
+            .scan(216.0, |x, id| {
+                *x += widths[*id];
+                Some(*x)
+            })
+            .collect()
+    };
+    for (column, dx) in [(0, 60.0), (3, 45.0), (3, -20.0), (0, -90.0), (5, 25.0)] {
+        let before = borders(&h);
+        let x = before[column];
+        let button = |pressed, x| Event::PointerButton {
+            pos: pos2(x, y),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(vec![Event::PointerMoved(pos2(x, y))]);
+        h.frame(vec![button(true, x)]);
+        for i in 1..=10 {
+            h.frame(vec![Event::PointerMoved(pos2(x + dx * i as f32 / 10.0, y))]);
+        }
+        h.frame(vec![button(false, x + dx)]);
+        h.settle();
+        let after = borders(&h);
+        assert!((after[column] - x - dx).abs() < 1.5, "column {column} by {dx}: {before:?} -> {after:?}");
+        assert!((after[7] - before[7]).abs() < 1.0, "{before:?} -> {after:?}");
     }
 }
 
