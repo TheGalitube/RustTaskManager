@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Beta versions look like `0.2.0-beta.1`.
 
-## Unreleased
+## 0.1.0-beta.4 – 28 December 2026
 
 - *Settings → Window and start → Always start as administrator*. Windows asks on every start; whoever
   declines gets the program without these rights.

@@ -1,7 +1,7 @@
 # Progress
 
 State on 28 December 2026: version 0.1.0 is complete in code. All tests pass on the development
-computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). The current beta is 0.1.0-beta.3.
+computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). The current beta is 0.1.0-beta.4.
 
 | Phase | State |
 |---|---|

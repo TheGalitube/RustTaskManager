@@ -3,7 +3,7 @@
 A task manager for Windows 10 22H2 and Windows 11, written in Rust. It follows the look of the
 Windows 11 Task Manager, needs little CPU time and memory, and can take its place on Ctrl+Shift+Esc.
 
-> **Status: 0.1.0-beta.3, a beta.** Developed and tested on one computer with Windows 11.
+> **Status: 0.1.0-beta.4, a beta.** Developed and tested on one computer with Windows 11.
 > [PROGRESS.md](PROGRESS.md) lists what has not been verified yet, Windows 10 among it.
 
 - **Processes, Performance, App history, Startup apps, Users, Details, Services** as in Task Manager,
