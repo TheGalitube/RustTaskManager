@@ -473,7 +473,7 @@ pub fn split_command(cmd: &str) -> (String, String) {
 
 /// Of the whole computer. The standard library would only count those this process may use.
 pub fn logical_processors() -> u32 {
-    unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS as u16) }.max(1)
+    unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1)
 }
 
 /// Lets command line output appear in the terminal that started this windowed program.
