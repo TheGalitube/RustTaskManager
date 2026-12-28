@@ -1,0 +1,59 @@
+# RustTaskManager
+
+A task manager for Windows 10 22H2 and Windows 11, written in Rust. It follows the look of the
+Windows 11 Task Manager, needs little CPU time and memory, and can take its place on Ctrl+Shift+Esc.
+
+> **Status: 0.1.0, before the first release.** Developed and tested on one computer with Windows 11.
+> [PROGRESS.md](PROGRESS.md) lists what has not been verified yet, Windows 10 among it.
+
+- **Processes, Performance, App history, Startup apps, Users, Details, Services** as in Task Manager,
+  with a search that works on every list
+- **More detail:** process tree, up to an hour of history, GPU sensors, memory dump, wait chain, export
+- **Mini monitor, Gaming Mode and alerts**
+- **English and German**, light and dark
+- **Nothing in the background:** no service, no driver, no telemetry. Internet access only for the update
+  check, which runs when you ask for it or switch it on
+- **Honest values:** what Windows does not tell is shown as "N/A" with the reason, never as zero
+
+What is different from Task Manager: [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md).
+How fast it is: [BENCHMARKS.md](BENCHMARKS.md).
+
+## Installing
+
+There is no release yet. Until then, build it yourself as described in [CONTRIBUTING.md](CONTRIBUTING.md).
+Releases will contain an installer and a portable ZIP:
+
+| | Installer | Portable |
+|---|---|---|
+| Location | Program Files | any folder |
+| Settings | `%LOCALAPPDATA%\RustTaskManager` | `RustTaskManager-Data` next to the program |
+| Can replace Task Manager | yes | no |
+
+The files are not signed, so SmartScreen will show a warning.
+
+### Stable or Beta
+
+Settings → Updates → *Release channel*. **Stable** offers releases from the branch `main`, **Beta** also
+offers pre-releases from `dev`. The program only tells you about a new version; you install it yourself.
+
+## Replacing Task Manager
+
+Settings → Replace Task Manager. This is off by default, asks for confirmation and administrator rights,
+and can be undone in the same place. Uninstalling undoes it too. No Windows file is changed.
+
+- How it behaves and its limits: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)
+- If something goes wrong: [docs/RECOVERY.md](docs/RECOVERY.md)
+
+## Administrator rights
+
+The program starts without them. Some things need them: disk and network usage per process, details of
+other users' processes, Windows' startup impact, and controlling services. Single actions ask when needed;
+*Restart as administrator* gives the whole program these rights.
+
+## Command line
+
+Run `RustTaskManager.exe --help`. Useful in scripts: `--status`, `--restore-taskmgr`, `--export file.json`.
+
+## Licence
+
+[GNU General Public License v3](LICENSE)

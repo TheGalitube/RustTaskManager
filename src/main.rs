@@ -16,7 +16,9 @@ const HELP: &str = "RustTaskManager
                        1 = yes, 2 = target missing, 3 = another program does)
   --original           Start the Windows Task Manager, even while it is replaced
   --version            Print the version
+  --export <file>      Measure for a few seconds and save all values as .json or .csv
   --bench [seconds]    Measure the cost of collecting data and print it
+  --bench-frames       Measure the time to draw lists with 100 to 2000 processes
 ";
 
 fn status() -> ExitCode {
@@ -54,6 +56,9 @@ fn main() -> ExitCode {
     // Everything after our own flag comes from Windows and is not meant for us.
     let redirected = taskmgr::redirected_args(&args).is_some();
     if !redirected {
+        if args.iter().any(|a| a.starts_with("--")) {
+            process::attach_parent_console();
+        }
         if has("--help") {
             print!("{HELP}");
             return ExitCode::SUCCESS;
@@ -70,6 +75,19 @@ fn main() -> ExitCode {
         }
         if has("--original") {
             return act(&elevated::Action::OriginalTaskManager);
+        }
+        if let Some(file) = value("--export") {
+            return match rtm::bench::export(std::path::Path::new(file)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        if has("--bench-frames") {
+            rtm::bench::frames();
+            return ExitCode::SUCCESS;
         }
         if has("--bench") {
             rtm::bench::run(value("--bench").and_then(|v| v.parse().ok()).unwrap_or(10));

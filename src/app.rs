@@ -163,6 +163,9 @@ pub struct Notice {
     pub at: Instant,
 }
 
+/// Below this width the navigation shows icons only.
+const NARROW: f32 = 700.0;
+
 /// State shared by all pages.
 pub struct App {
     pub cfg: Config,
@@ -414,7 +417,7 @@ impl App {
         if !compact {
             let h = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(8, 5));
             egui::Panel::top("top").exact_size(42.0).show_separator_line(false).frame(h).show(ui, |ui| self.top(ui));
-            let w = if self.cfg.sidebar_open { 200.0 } else { 48.0 };
+            let w = if self.sidebar_wide(ui) { 200.0 } else { 48.0 };
             let f = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(4, 2));
             egui::Panel::left("nav")
                 .exact_size(w)
@@ -443,10 +446,16 @@ impl App {
         }
     }
 
+    /// A narrow window has no room for the labels, whatever the setting says.
+    fn sidebar_wide(&self, ui: &Ui) -> bool {
+        self.cfg.sidebar_open && ui.ctx().content_rect().width() >= NARROW
+    }
+
     fn top(&mut self, ui: &mut Ui) {
         let p = self.pal;
+        let roomy = ui.ctx().content_rect().width() >= NARROW;
         ui.horizontal_centered(|ui| {
-            if widgets::tool(ui, &p, icon::MENU, "", true).on_hover_text(t("nav.toggle")).clicked() {
+            if roomy && widgets::tool(ui, &p, icon::MENU, "", true).on_hover_text(t("nav.toggle")).clicked() {
                 self.cfg.sidebar_open = !self.cfg.sidebar_open;
                 self.touch_config();
             }
@@ -485,7 +494,7 @@ impl App {
 
     fn sidebar(&mut self, ui: &mut Ui) {
         let p = self.pal;
-        let open = self.cfg.sidebar_open;
+        let open = self.sidebar_wide(ui);
         ui.spacing_mut().item_spacing.y = 3.0;
         for (page, glyph) in [
             (Page::Processes, icon::PROCESSES),

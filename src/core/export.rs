@@ -87,8 +87,30 @@ pub fn json(s: &Snapshot) -> String {
     let v = json!({
         "time_unix": filetime_to_unix(s.time),
         "cpu_percent": s.cpu.total,
-        "memory_used_bytes": s.memory.used(),
-        "memory_total_bytes": s.memory.status.total,
+        "cpu_mhz": s.cpu.mhz,
+        "cores_percent": s.cpu.cores,
+        "process_count": s.memory.status.processes,
+        "thread_count": s.memory.status.threads,
+        "handle_count": s.memory.status.handles,
+        "memory": {
+            "used_bytes": s.memory.used(), "total_bytes": s.memory.status.total,
+            "available_bytes": s.memory.status.available, "committed_bytes": s.memory.status.committed,
+            "cached_bytes": s.memory.cached(), "compressed_bytes": s.memory.compressed,
+            "paged_pool_bytes": s.memory.status.paged_pool, "nonpaged_pool_bytes": s.memory.status.nonpaged_pool,
+        },
+        "disks": s.disks.iter().map(|d| json!({
+            "index": d.info.index, "model": d.info.model, "active_percent": d.active,
+            "read_bytes_per_second": d.read_rate, "write_bytes_per_second": d.write_rate,
+            "response_ms": d.response_ms, "queue": d.queue, "temperature_celsius": d.temperature,
+        })).collect::<Vec<_>>(),
+        "networks": s.nets.iter().map(|n| json!({
+            "name": n.info.name, "received_bytes_per_second": n.recv_rate, "sent_bytes_per_second": n.send_rate,
+        })).collect::<Vec<_>>(),
+        "gpus": s.gpus.iter().map(|g| json!({
+            "name": g.info.name, "percent": g.utilization,
+            "engines": g.engines.iter().map(|(n, v)| (n.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
+            "dedicated_bytes": g.dedicated, "shared_bytes": g.shared, "temperature_celsius": g.temperature(),
+        })).collect::<Vec<_>>(),
         "processes": procs,
     });
     serde_json::to_string_pretty(&v).unwrap_or_default()

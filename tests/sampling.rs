@@ -146,3 +146,31 @@ fn sampling_does_not_leak() {
     assert!(h1 < h0 + 60, "handles {h0} -> {h1}");
     assert!(m1 < m0 + (24 << 20), "commit {m0} -> {m1}");
 }
+
+/// Total CPU against `GetSystemTimes` over the same interval, and against the sum of processes.
+#[test]
+fn total_cpu_matches_system_times() {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    let times = || unsafe {
+        let mut t = [FILETIME::default(); 3];
+        let [i, k, u] = &mut t;
+        assert_ne!(GetSystemTimes(i, k, u), 0);
+        t.map(|f| (u64::from(f.dwHighDateTime) << 32 | u64::from(f.dwLowDateTime)) as f64)
+    };
+    let mut s = Sampler::new(|| {});
+    let d = Demand::default();
+    s.sample(&d);
+    for _ in 0..3 {
+        s.sample(&d);
+        let a = times();
+        sleep(2000);
+        let b = times();
+        let snap = s.sample(&d);
+        let (idle, all) = (b[0] - a[0], b[1] - a[1] + b[2] - a[2]);
+        let expected = (1.0 - idle / all) * 100.0;
+        let sum: f32 = snap.procs.iter().filter(|p| p.key.pid != 0).map(|p| p.cpu).sum();
+        println!("total {:.2} expected {expected:.2} sum of processes {sum:.2}", snap.cpu.total);
+        assert!((f64::from(snap.cpu.total) - expected).abs() < 4.0);
+    }
+}

@@ -40,7 +40,7 @@ fn every_page_renders_in_both_languages_and_themes() {
     for (lang, theme, scale, size) in [
         (LangChoice::En, Theme::Dark, 1.0, [1120, 760]),
         (LangChoice::De, Theme::Light, 1.5, [1500, 1100]),
-        (LangChoice::En, Theme::Light, 1.0, [480, 320]),
+        (LangChoice::En, Theme::Light, 1.0, [480, 400]),
     ] {
         let cfg = Config { language: lang, theme, ..Default::default() };
         let mut h = open("pages", cfg, Page::Processes, size, scale);

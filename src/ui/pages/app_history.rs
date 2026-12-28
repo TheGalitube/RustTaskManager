@@ -4,6 +4,7 @@ use crate::app::contains_ci;
 use crate::history::Entry;
 use crate::ui::components::table::{Column, RowStyle, Table, col};
 use crate::ui::components::widgets::{combo, placeholder, tool};
+use std::collections::HashMap;
 
 const COLUMNS: [Column; 8] = [
     col("name", "col.name", 260.0),
@@ -105,6 +106,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let (cpu_max, mem_max) = (max(|e| e.usage.cpu_ms as f64), max(|e| e.usage.peak_mem as f64));
         let mut acts = Vec::new();
         let current = st.sel.cursor.clone();
+        // Icons of programs that run right now; reading them for all others would cost disk access.
+        let (ctx, mut icons, mut by_path) = (ui.ctx().clone(), std::mem::take(&mut app.icons), HashMap::new());
+        for m in app.snap.procs.iter().map(|p| &p.meta).filter(|m| m.icon.is_some()) {
+            if let Some(path) = &m.path {
+                by_path.entry(path.to_string().to_lowercase()).or_insert_with(|| m.clone());
+            }
+        }
         let ev = Table {
             id: "history",
             columns: &COLUMNS,
@@ -124,7 +132,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let u = &e.usage;
                 match id {
                     "name" => {
-                        Cell { icon: CellIcon::Glyph(icon::APP), tip: Some(e.path.clone()), ..e.name.as_str().into() }
+                        let running = by_path.get(&e.path.to_lowercase());
+                        let icon = running.map_or(CellIcon::Glyph(icon::APP), |m| icon_of(&mut icons, &ctx, m));
+                        Cell { icon, tip: Some(e.path.clone()), ..e.name.as_str().into() }
                     }
                     "cpu" => Cell::from(f.cpu_time(u.cpu_ms as i64 * 10_000)).heat((u.cpu_ms as f64 / cpu_max) as f32),
                     "network" => u.net.map_or_else(|| Cell::na("na.admin"), |n| f.bytes(n).into()),
@@ -143,6 +153,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             },
         );
         st.scroll = None;
+        app.icons = icons;
         select(&ev, &rows, &mut st.sel, &mut st.scroll, |i| Some(list[*order.get(i)?].name.clone()));
         app.acts.extend(acts);
         if ev.layout_changed {

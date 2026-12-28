@@ -174,7 +174,7 @@ impl Shell {
             .with_title(t("app.name"))
             .with_visible(false)
             .with_window_icon(self.icon.clone())
-            .with_min_inner_size(LogicalSize::new(480.0, 320.0))
+            .with_min_inner_size(LogicalSize::new(480.0, 400.0))
             .with_window_level(level(self.app.cfg.always_on_top))
             .with_inner_size(LogicalSize::new(1120.0, 760.0));
         if let Some(s) = self.placement.filter(|s| reachable(el, s) && s.w > 200 && s.h > 150) {

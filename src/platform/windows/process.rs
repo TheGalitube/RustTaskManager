@@ -471,6 +471,17 @@ pub fn split_command(cmd: &str) -> (String, String) {
     (exe.to_owned(), args.trim().to_owned())
 }
 
+/// Lets command line output appear in the terminal that started this windowed program.
+/// Redirected output is left as it is.
+pub fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::*;
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 /// Kernel plus user time of this process in 100 ns units.
 pub fn own_cpu_time() -> i64 {
     let mut t = [windows_sys::Win32::Foundation::FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];

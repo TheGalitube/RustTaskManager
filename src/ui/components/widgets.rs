@@ -5,6 +5,10 @@ use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, Response, Sense, 
 
 /// Icon + label button of the command bar.
 pub fn tool(ui: &mut Ui, p: &Palette, glyph: &str, text: &str, enabled: bool) -> Response {
+    // Commands become icons with a tooltip when the window is small.
+    if !text.is_empty() && ui.ctx().content_rect().width() < 860.0 {
+        return tool(ui, p, glyph, "", enabled).on_hover_text(text).on_disabled_hover_text(text);
+    }
     let color = if enabled { p.text } else { p.weak.gamma_multiply(0.6) };
     let g = ui.painter().layout_no_wrap(text.to_owned(), body(13.0), color);
     let w = if text.is_empty() { 32.0 } else { g.size().x + 42.0 };
