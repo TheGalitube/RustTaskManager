@@ -1,6 +1,8 @@
 //! Shell integration: UAC launches, Explorer, properties, tray-independent helpers.
-use super::{Handle, Result, WinError, check, wide};
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HWND, WAIT_OBJECT_0};
+use super::{Handle, Result, WinError, check, process, wide};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
@@ -29,6 +31,45 @@ pub fn open(file: &str, args: &str) -> Result<()> {
     execute(None, file, args, None, 0).map(drop)
 }
 
+/// First argument of the copy that [`open_as_user`] starts.
+pub const OPEN_FLAG: &str = "--open";
+
+/// Like [`open`], but never passes our administrator rights on.
+///
+/// An elevated copy lets a second one do it that runs with the rights of the desktop.
+pub fn open_as_user(file: &str, args: &str) -> Result<()> {
+    if !process::self_elevated() {
+        return open(file, args);
+    }
+    let exe = std::env::current_exe().map_err(|_| WinError(ERROR_FILE_NOT_FOUND))?;
+    let cmd = format!("{} {OPEN_FLAG} {} {}", quote(&exe.to_string_lossy()), quote(file), quote(args));
+    // No desktop, for example because Explorer crashed: starting it again must still work.
+    let Ok(h) = process::spawn_like_desktop(&cmd) else { return open(file, args) };
+    match wait_code(&h, 60_000)? {
+        0 => Ok(()),
+        e => Err(WinError(e)),
+    }
+}
+
+/// Entry point of that copy: `args` follow [`OPEN_FLAG`]. Returns the exit code.
+pub fn open_main(args: &[String]) -> u32 {
+    let [file, args] = args else { return ERROR_INVALID_PARAMETER };
+    // Without NOASYNC the launch could still be under way when this process ends.
+    execute(None, file, args, None, SEE_MASK_NOASYNC).map_or_else(|e| e.0.max(1), |_| 0)
+}
+
+/// Waits for a process and returns its exit code.
+fn wait_code(h: &Handle, ms: u32) -> Result<u32> {
+    let mut code = 0;
+    unsafe {
+        if WaitForSingleObject(h.raw(), ms) != WAIT_OBJECT_0 {
+            return Err(WinError(WAIT_TIMEOUT));
+        }
+        check(GetExitCodeProcess(h.raw(), &mut code))?;
+    }
+    Ok(code)
+}
+
 /// Like [`open`], but returns the started process, if there is one.
 pub fn start(file: &str, args: &str) -> Result<Option<Handle>> {
     execute(None, file, args, None, 0)
@@ -43,14 +84,7 @@ pub fn open_as_admin(file: &str, args: &str) -> Result<()> {
 pub fn run_self_elevated(args: &str) -> Result<u32> {
     let exe = std::env::current_exe().map_err(|_| WinError(ERROR_FILE_NOT_FOUND))?;
     let h = execute(Some("runas"), &exe.to_string_lossy(), args, None, 0)?.ok_or_else(WinError::last)?;
-    let mut code = 0;
-    unsafe {
-        if WaitForSingleObject(h.raw(), 60_000) != WAIT_OBJECT_0 {
-            return Err(WinError(windows_sys::Win32::Foundation::WAIT_TIMEOUT));
-        }
-        check(GetExitCodeProcess(h.raw(), &mut code))?;
-    }
-    Ok(code)
+    wait_code(&h, 60_000)
 }
 
 /// Opens Explorer with `path` selected.

@@ -302,6 +302,7 @@ fn windowing(app: &mut App, ui: &mut Ui) {
         app.acts.push(Act::Autostart(on));
     }
     switch(app, ui, "settings.start_min", "settings.start_min_desc", |c| &mut c.start_minimized);
+    switch(app, ui, "settings.always_admin", "settings.always_admin_desc", |c| &mut c.always_admin);
     switch(app, ui, "settings.confirm", "settings.confirm_desc", |c| &mut c.confirm);
     if changed {
         app.shell.push(ShellCommand::ApplyWindowOptions);

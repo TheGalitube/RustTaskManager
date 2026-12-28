@@ -309,6 +309,8 @@
   "settings.accent_desc": "Andernfalls wird die in Windows gewählte Farbe verwendet.",
   "settings.alerts": "Warnungen",
   "settings.alerts_desc": "Werden als Windows-Benachrichtigung angezeigt, solange RustTaskManager läuft.",
+  "settings.always_admin": "Immer als Administrator starten",
+  "settings.always_admin_desc": "Ab dem nächsten Start. Windows fragt jedes Mal nach, auch beim Start mit Windows.",
   "settings.animations": "Animationen",
   "settings.animations_desc": "Kurze Übergänge. Aus, wenn Windows Animationen abgeschaltet hat oder der Spielemodus läuft.",
   "settings.appearance": "Darstellung",

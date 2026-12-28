@@ -2,7 +2,7 @@
 #![windows_subsystem = "windows"]
 use rtm::config::{self, Page, Paths};
 use rtm::integration::{elevated, taskmgr, updates};
-use rtm::platform::windows::{process, tray};
+use rtm::platform::windows::{process, shell as launch, tray};
 use rtm::ui::shell::{self, Options};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -21,9 +21,12 @@ const HELP: &str = "RustTaskManager
   --bench-frames       Measure the time to draw lists with 100 to 2000 processes
 ";
 
+/// Internal: administrator rights were already asked for, so do not ask again.
+const NO_ELEVATE: &str = "--no-elevate";
+
 /// Finds the first argument that means nothing to us.
 fn unknown(args: &[String]) -> Option<&str> {
-    const PLAIN: [&str; 8] = [
+    const PLAIN: [&str; 9] = [
         "--restore-taskmgr",
         "--status",
         "--original",
@@ -32,6 +35,7 @@ fn unknown(args: &[String]) -> Option<&str> {
         "--bench-frames",
         "--measure-startup",
         "--replace",
+        NO_ELEVATE,
     ];
     let mut i = 0;
     while let Some(a) = args.get(i) {
@@ -71,6 +75,13 @@ fn act(a: &elevated::Action) -> ExitCode {
     }
 }
 
+/// Starts this program again with administrator rights and the same arguments.
+fn start_as_admin(args: &[String]) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let args = std::iter::once(NO_ELEVATE).chain(args.iter().map(String::as_str)).map(launch::quote);
+    launch::open_as_admin(&exe.to_string_lossy(), &args.collect::<Vec<_>>().join(" ")).is_ok()
+}
+
 fn main() -> ExitCode {
     let started = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -80,6 +91,9 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|a| a == elevated::FLAG) {
         // The parent process reads the Win32 error code from the exit code.
         std::process::exit(elevated::main(&args[1..]) as i32);
+    }
+    if args.first().is_some_and(|a| a == launch::OPEN_FLAG) {
+        std::process::exit(launch::open_main(&args[1..]) as i32);
     }
     // Everything after our own flag comes from Windows and is not meant for us.
     let redirected = taskmgr::redirected_args(&args).is_some();
@@ -137,9 +151,13 @@ fn main() -> ExitCode {
     if !separate && tray::activate_running_instance() {
         return ExitCode::SUCCESS;
     }
-    process::announce_running();
     let paths = Paths::detect();
     let cfg = config::load(&paths.config());
+    // Whoever declines still gets a task manager, only without the extra rights.
+    if cfg.always_admin && !separate && !has(NO_ELEVATE) && !process::self_elevated() && start_as_admin(&args) {
+        return ExitCode::SUCCESS;
+    }
+    process::announce_running();
     match shell::run(cfg, paths, options, started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -163,7 +181,15 @@ mod tests {
             let args: Vec<String> = s.split_whitespace().map(str::to_owned).collect();
             unknown(&args).map(str::to_owned)
         };
-        for ok in ["", "--page details", "--bench", "--bench 5", "--export a.csv", "--replace --measure-startup"] {
+        for ok in [
+            "",
+            "--page details",
+            "--bench",
+            "--bench 5",
+            "--export a.csv",
+            "--replace --measure-startup",
+            "--no-elevate --autostart",
+        ] {
             assert_eq!(check(ok), None, "{ok}");
         }
         assert_eq!(check(rtm::integration::autostart::FLAG), None);

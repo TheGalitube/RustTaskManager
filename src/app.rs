@@ -662,7 +662,7 @@ impl App {
                 self.perform(Act::OpenUrl(url), ctx);
             }
             Act::OpenUrl(u) => {
-                self.jobs.run(u.clone(), None, move || shell::open(&u, ""));
+                self.jobs.run(u.clone(), None, move || shell::open_as_user(&u, ""));
             }
             Act::GoToDetails(k) => {
                 self.go(Page::Details);
@@ -719,7 +719,7 @@ impl App {
                 let c = crate::platform::windows::registry::expand_env(command.trim());
                 self.jobs.run(command, None, move || {
                     let (exe, args) = process::split_command(&c);
-                    if admin { shell::open_as_admin(&exe, &args) } else { shell::open(&exe, &args) }
+                    if admin { shell::open_as_admin(&exe, &args) } else { shell::open_as_user(&exe, &args) }
                 });
             }
             Act::Service(a, name) | Act::Session(a, name) => self.jobs.act(name, None, a),

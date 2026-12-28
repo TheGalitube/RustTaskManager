@@ -10,6 +10,9 @@ use windows_sys::Win32::System::SystemInformation::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_I386,
 };
 use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, GetShellWindow, GetWindowThreadProcessId,
+};
 
 /// Identity of a process: a PID alone may be reused after exit.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, PartialOrd, Ord)]
@@ -417,6 +420,42 @@ pub fn current_user() -> String {
         .and_then(|t| token_info(&t, TokenUser))
         .and_then(|b| sid_name(unsafe { (*b.as_ptr::<TOKEN_USER>()).User.Sid }))
         .unwrap_or_default()
+}
+
+/// Starts a program with the rights of the desktop (Explorer) instead of our own, higher ones.
+pub fn spawn_like_desktop(cmdline: &str) -> Result<Handle> {
+    let mut cmd = wide(cmdline);
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(GetShellWindow(), &mut pid);
+        let shell = Handle::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid))?;
+        let mut raw = std::ptr::null_mut();
+        check(OpenProcessToken(shell.raw(), TOKEN_DUPLICATE, &mut raw))?;
+        let own = Handle::new(raw)?;
+        let access =
+            TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID;
+        let mut raw = std::ptr::null_mut();
+        check(DuplicateTokenEx(own.raw(), access, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut raw))?;
+        let token = Handle::new(raw)?;
+        // The program it opens may come to the front, as if we had started it ourselves.
+        AllowSetForegroundWindow(ASFW_ANY);
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        check(CreateProcessWithTokenW(
+            token.raw(),
+            0,
+            std::ptr::null(),
+            cmd.as_mut_ptr(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+            &si,
+            &mut pi,
+        ))?;
+        CloseHandle(pi.hThread);
+        Handle::new(pi.hProcess)
+    }
 }
 
 /// Splits a command line into the executable and its arguments, honouring quotes.

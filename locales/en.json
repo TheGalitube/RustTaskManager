@@ -309,6 +309,8 @@
   "settings.accent_desc": "Otherwise the colour chosen in Windows is used.",
   "settings.alerts": "Alerts",
   "settings.alerts_desc": "Shown as Windows notifications while RustTaskManager is running.",
+  "settings.always_admin": "Always start as administrator",
+  "settings.always_admin_desc": "From the next start on. Windows asks for permission every time, also when starting with Windows.",
   "settings.animations": "Animations",
   "settings.animations_desc": "Short transitions. Off while Windows has animations turned off or Gaming Mode is on.",
   "settings.appearance": "Appearance",

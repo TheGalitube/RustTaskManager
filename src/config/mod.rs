@@ -237,6 +237,8 @@ pub struct Config {
     pub minimize_to_tray: bool,
     pub close_to_tray: bool,
     pub start_minimized: bool,
+    /// Ask for administrator rights on every start.
+    pub always_admin: bool,
     pub confirm: bool,
     pub highlight: bool,
     pub heatmap: bool,
@@ -282,6 +284,7 @@ impl Default for Config {
             minimize_to_tray: false,
             close_to_tray: false,
             start_minimized: false,
+            always_admin: false,
             confirm: true,
             highlight: true,
             heatmap: true,
