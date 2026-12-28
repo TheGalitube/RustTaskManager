@@ -10,6 +10,10 @@ no detection for the 0.1.0-beta.1 program file, so scanners that react judge beh
   uses the same one, and so does malware. It is off by default.
 - *Update now* downloads the installer to the temporary folder and starts it. This happens only after your
   click, and only if the checksum is the one GitHub states.
+- *Run as another user* (experimental, off by default) needs a service named `RustTaskManagerRunAs-…` for
+  system accounts and special logon types. It exists only for the start of the chosen program. Remote
+  administration tools work the same way, and so do attackers. The code is part of the program file even
+  while the option is off.
 - A task manager reads and ends other processes, which scanners watch closely.
 
 RustTaskManager is not packed or obfuscated and does not try to hide from scanners.

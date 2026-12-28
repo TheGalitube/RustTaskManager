@@ -54,7 +54,14 @@ The first start offers it as well.
 
 The program starts without them. Some things need them: disk and network usage per process, details of
 other users' processes, Windows' startup impact, and controlling services. Single actions ask when needed;
-*Restart as administrator* gives the whole program these rights.
+*Restart as administrator* gives the whole program these rights, and
+*Settings → Window and start → Always start as administrator* does so on every start.
+
+## Run as another user (experimental)
+
+Switch it on under *Settings → Experimental*. Passwords are neither stored nor put on a command line. With
+the logon types *Batch*, *Network* and *Service*, with administrator rights, or in another session, the
+profile of an account that is not logged in is not loaded.
 
 ## Command line
 

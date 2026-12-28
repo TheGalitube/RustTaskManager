@@ -610,4 +610,15 @@ mod tests {
         assert_eq!(s("calc"), ("calc".into(), String::new()));
         assert_eq!(s("cmd /c dir"), ("cmd".into(), "/c dir".into()));
     }
+
+    /// Only means something from an elevated prompt, where the child must have fewer rights.
+    #[test]
+    #[ignore = "needs administrator rights"]
+    fn desktop_rights_are_lower() {
+        assert!(self_elevated());
+        let h = spawn_like_desktop("cmd.exe /c ping -n 3 127.0.0.1 >nul").unwrap();
+        let mut raw = std::ptr::null_mut();
+        check(unsafe { OpenProcessToken(h.raw(), TOKEN_QUERY, &mut raw) }).unwrap();
+        assert_eq!(elevation(&Handle::new(raw).unwrap()), Some(false));
+    }
 }

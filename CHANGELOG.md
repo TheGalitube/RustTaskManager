@@ -2,6 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Beta versions look like `0.2.0-beta.1`.
 
+## Unreleased
+
+- *Settings → Window and start → Always start as administrator*. Windows asks on every start; whoever
+  declines gets the program without these rights.
+- While the program runs as administrator, *Run new task* without its checkbox and opened links start
+  with normal rights. Before, they inherited those of the administrator.
+- New section *Experimental*: run programs as another user, with a choice of program, account (also SYSTEM,
+  LOCAL SERVICE and NETWORK SERVICE), logon type, session and desktop. Off by default.
+
 ## 0.1.0-beta.3 – 28 December 2026
 
 - Columns can be moved: drag a title to another place. The first column stays in front.
