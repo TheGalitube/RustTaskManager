@@ -134,6 +134,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         (false, true) => &["disk"],
         (false, false) => &["disk", "network"],
     };
+    let search = app.search.clone();
     let ev = Table {
         id: "users",
         columns: &COLUMNS,
@@ -144,6 +145,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         scroll_to: st.scroll,
         default_sort,
         suppressed,
+        search: &search,
     }
     .show(
         ui,
@@ -214,6 +216,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && let Some(r) = keys.iter().position(|k| *k == st.sel.cursor && k.is_some())
     {
         flip(r, Some(!close));
+    }
+    if ev.clear_search {
+        app.search.clear();
     }
     if ev.layout_changed {
         app.touch_config();

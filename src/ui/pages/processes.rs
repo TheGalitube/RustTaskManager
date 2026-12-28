@@ -28,6 +28,9 @@ const COLUMNS: [Column; 17] = [
 ];
 const SHARED: Column = col("gpu_shared", "col.gpu_shared", 110.0).num().hidden();
 
+/// Columns that dissolve the sections when the list is sorted by them.
+const LOAD: [&str; 8] = ["cpu", "memory", "disk", "io", "network", "gpu", "gpu_dedicated", "gpu_shared"];
+
 #[derive(Clone, Debug)]
 enum Row {
     Heading(Category, usize),
@@ -152,7 +155,8 @@ impl State {
         );
         // Favourites stay on top of their section.
         order.sort_by_key(|&g| !fav(&procs[self.groups[g].leader]));
-        let sections: &[Option<Category>] = if app.cfg.group_processes {
+        // Sorted by load, the biggest consumer comes first, whatever its type.
+        let sections: &[Option<Category>] = if app.cfg.group_processes && !LOAD.contains(&col) {
             &[Some(Category::App), Some(Category::Background), Some(Category::Windows)]
         } else {
             &[None]
@@ -241,6 +245,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let single = st.sel.cursor;
     let hovered = st.hovered.clone();
     let mut menu_acts = Vec::new();
+    let search = app.search.clone();
     let ev = {
         let (app, st, menu_acts) = (&*app, &st, &mut menu_acts);
         Table {
@@ -253,6 +258,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             scroll_to: st.scroll,
             default_sort,
             suppressed,
+            search: &search,
         }
         .show(
             ui,
@@ -303,6 +309,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && let Some(k) = st.sel.cursor
     {
         app.acts.push(Act::Inspect(k));
+    }
+    if ev.clear_search {
+        app.search.clear();
     }
     if ev.layout_changed {
         app.touch_config();
@@ -473,6 +482,10 @@ fn view_menu(app: &mut App, ui: &mut egui::Ui, st: &mut State) {
     }
     changed |= ui.checkbox(&mut app.cfg.heatmap, t("view.heatmap")).clicked();
     changed |= ui.checkbox(&mut app.cfg.percent_values, t("view.percent")).clicked();
+    let mut mini = app.cfg.mini.open;
+    if ui.checkbox(&mut mini, t("mini.toggle")).clicked() {
+        app.acts.push(Act::ToggleMini);
+    }
     let mut fav = app.search == FAVORITES;
     if ui.checkbox(&mut fav, t("view.favorites")).clicked() {
         app.search = if fav { FAVORITES.into() } else { String::new() };

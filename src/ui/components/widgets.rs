@@ -1,5 +1,5 @@
 //! Small native-looking controls.
-use crate::core::i18n::t;
+use crate::core::i18n::{t, tf};
 use crate::ui::theme::{Palette, body, bold, icon, icons, transition};
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -29,6 +29,16 @@ pub fn tool(ui: &mut Ui, p: &Palette, glyph: &str, text: &str, enabled: bool) ->
 /// Strength of a hover background, 0 to 1.
 fn hover(ui: &Ui, resp: &Response, on: bool) -> f32 {
     ui.ctx().animate_bool_with_time(resp.id, on, ui.style().animation_time)
+}
+
+/// Entry of a list of sections, without an icon.
+pub fn nav_text(ui: &mut Ui, p: &Palette, text: &str, selected: bool) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let k = hover(ui, &resp, selected || resp.hovered());
+    ui.painter().rect_filled(r, 4, p.hover.gamma_multiply(k));
+    focus_ring(ui, p, r, &resp);
+    truncated(ui, pos2(r.min.x + 14.0, r.center().y - 9.0), r.width() - 20.0, text, 13.5, p.text);
+    resp
 }
 
 /// The bar next to the selected entry of the sidebar. It glides to a new entry.
@@ -81,7 +91,17 @@ pub fn toggle(ui: &mut Ui, p: &Palette, on: &mut bool) -> bool {
 }
 
 /// One line of the settings page: title and description left, control right.
-pub fn setting<R>(ui: &mut Ui, p: &Palette, title: &str, desc: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn setting<R: Default>(ui: &mut Ui, p: &Palette, title: &str, desc: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if let Some(mut f) = ui.data(|d| d.get_temp::<Filter>(filter_id())) {
+        if ![title, desc].iter().any(|s| s.to_lowercase().contains(&f.query)) {
+            return R::default();
+        }
+        f.found += 1;
+        if let Some(t) = f.title.take() {
+            section(ui, &t);
+        }
+        ui.data_mut(|d| d.insert_temp(filter_id(), f));
+    }
     let out = egui::Frame::new()
         .fill(p.control)
         .stroke(Stroke::new(1.0, p.border))
@@ -129,7 +149,32 @@ pub fn combo<T: PartialEq + Copy>(
     *value != before
 }
 
-pub fn section(ui: &mut Ui, title: &str) {
+/// Limits [`setting`] to rows that match a search.
+#[derive(Clone, Default)]
+struct Filter {
+    query: String,
+    /// Drawn above the first match.
+    title: Option<String>,
+    found: usize,
+}
+
+fn filter_id() -> egui::Id {
+    egui::Id::unique("settings-filter")
+}
+
+/// True while only matching settings are shown.
+pub fn searching(ui: &Ui) -> bool {
+    ui.data(|d| d.get_temp::<Filter>(filter_id())).is_some()
+}
+
+/// Shows the settings drawn by `add` that contain `query`, below `title`. Returns their number.
+pub fn filtered(ui: &mut Ui, title: &str, query: String, add: impl FnOnce(&mut Ui)) -> usize {
+    ui.data_mut(|d| d.insert_temp(filter_id(), Filter { query, title: Some(title.into()), found: 0 }));
+    add(ui);
+    ui.data_mut(|d| d.remove_temp::<Filter>(filter_id())).map_or(0, |f| f.found)
+}
+
+fn section(ui: &mut Ui, title: &str) {
     ui.add_space(10.0);
     ui.label(egui::RichText::new(title).font(bold(13.5)));
 }
@@ -199,12 +244,25 @@ pub fn placeholder(ui: &mut Ui, p: &Palette, text: &str) {
     ui.centered_and_justified(|ui| ui.label(egui::RichText::new(text).color(p.weak)));
 }
 
+/// Explains an empty list; true when the button to clear the search was clicked.
+pub fn no_results(ui: &mut Ui, p: &Palette, area: Rect, query: &str) -> bool {
+    // The filter of the menu "Favourites only".
+    let text = if query == "*" { t("search.no_favorites").to_owned() } else { tf("search.none", &[query.trim()]) };
+    let area = Rect::from_min_size(area.min + vec2(0.0, 48.0), vec2(area.width(), 80.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Center)), |ui| {
+        ui.add(egui::Label::new(egui::RichText::new(text).color(p.weak)).truncate());
+        ui.add_space(8.0);
+        ui.button(t("search.clear")).clicked()
+    })
+    .inner
+}
+
 pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     ui.add(egui::Button::new(egui::RichText::new(text).color(p.on_accent)).fill(p.accent).min_size(vec2(90.0, 28.0)))
 }
 
 /// Search field; returns true when the text changed.
-pub fn search(ui: &mut Ui, p: &Palette, text: &mut String, width: f32, focus: bool) -> bool {
+pub fn search(ui: &mut Ui, p: &Palette, text: &mut String, hint: &str, width: f32, focus: bool) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
     ui.painter().rect(r, 4, p.control, Stroke::new(1.0, p.border), StrokeKind::Inside);
     ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::CENTER_CENTER, icon::SEARCH, icons(12.0), p.weak);
@@ -213,7 +271,7 @@ pub fn search(ui: &mut Ui, p: &Palette, text: &mut String, width: f32, focus: bo
     let e = egui::TextEdit::singleline(text)
         .id(egui::Id::unique("global-search"))
         .frame(egui::Frame::NONE)
-        .hint_text(egui::RichText::new(t("search.hint")).color(p.weak));
+        .hint_text(egui::RichText::new(hint).color(p.weak));
     let resp = ui.put(edit, e);
     if focus {
         resp.request_focus();

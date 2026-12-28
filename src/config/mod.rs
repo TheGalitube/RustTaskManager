@@ -58,15 +58,6 @@ impl Speed {
     }
 }
 
-impl Channel {
-    pub fn branch(self) -> &'static str {
-        match self {
-            Self::Stable => "main",
-            Self::Beta => "dev",
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct WindowState {
     /// Physical outer position; validated against the monitors before use.
@@ -265,6 +256,9 @@ pub struct Config {
     pub expanded_categories: [bool; 3],
     pub group_processes: bool,
     pub per_core_graphs: bool,
+    /// There was no settings file yet.
+    #[serde(skip)]
+    pub first_start: bool,
 }
 
 impl Default for Config {
@@ -307,6 +301,7 @@ impl Default for Config {
             expanded_categories: [true; 3],
             group_processes: true,
             per_core_graphs: false,
+            first_start: false,
         }
     }
 }
@@ -385,7 +380,7 @@ pub fn load(path: &Path) -> Config {
             let _ = std::fs::rename(path, path.with_extension("json.bad"));
             Config::default()
         }),
-        Err(_) => Config::default(),
+        Err(e) => Config { first_start: e.kind() == std::io::ErrorKind::NotFound, ..Config::default() },
     };
     c.sanitize();
     c
@@ -401,6 +396,18 @@ mod tests {
 
     fn temp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("rtm-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn first_start_is_a_missing_file() {
+        let d = temp("first");
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("c.json");
+        let c = load(&f);
+        assert!(c.first_start);
+        save(&f, &c).unwrap();
+        assert!(!load(&f).first_start);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
@@ -435,10 +442,5 @@ mod tests {
         assert_eq!(c.interval().as_millis(), 250);
         c.gaming = true;
         assert_eq!(c.interval().as_millis(), 3000);
-    }
-
-    #[test]
-    fn channels_map_to_branches() {
-        assert_eq!((Channel::Stable.branch(), Channel::Beta.branch()), ("main", "dev"));
     }
 }

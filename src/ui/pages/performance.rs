@@ -6,10 +6,11 @@ use crate::core::history::{History, Series, nice_ceiling};
 use crate::core::i18n::{t, tf};
 use crate::core::model::*;
 use crate::platform::windows::disk::volume_space;
+use crate::platform::windows::netif::LinkKind;
 use crate::ui::components::widgets::{combo, copyable, facts, stats, tool, truncated};
 use crate::ui::graphs::{Line, Spec, caption, draw, graph};
-use crate::ui::theme::{Palette, icon};
-use egui::{Align, Color32, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::ui::theme::{Palette, icon, icons};
+use egui::{Align, Align2, Color32, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 /// Devices are remembered by identity, so that plugging something in does not switch pages.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -29,6 +30,8 @@ pub struct State {
     pub compact: bool,
     /// Engine shown in each of the four small GPU graphs, if changed by the user.
     engines: [Option<std::sync::Arc<str>>; 4],
+    /// The quiet virtual adapters are listed too.
+    pub more: bool,
 }
 
 const AXIS_NET: f64 = 12_500.0;
@@ -98,7 +101,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let right = Rect::from_min_max(pos2(left.max.x + 18.0, area.min.y), area.max);
             ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
                 egui::ScrollArea::vertical().id_salt("devices").auto_shrink(false).show(ui, |ui| {
-                    devices(&mut cx, ui, &mut st.device);
+                    devices(&mut cx, ui, &mut st);
                 });
             });
             ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
@@ -146,6 +149,14 @@ struct Entry {
     lines: Vec<Line>,
     max: f64,
     color: Color32,
+    /// Listed under "More adapters".
+    quiet: bool,
+}
+
+/// VPN and virtual adapters that have not moved any real data for five minutes.
+fn is_quiet(h: &History, kind: LinkKind, luid: u64) -> bool {
+    matches!(kind, LinkKind::Vpn | LinkKind::Virtual)
+        && h.max(&Series::NetRecv(luid), 300.0).max(h.max(&Series::NetSend(luid), 300.0)) < 1024.0
 }
 
 fn entries(cx: &Cx<'_>) -> Vec<Entry> {
@@ -163,6 +174,7 @@ fn entries(cx: &Cx<'_>) -> Vec<Entry> {
         lines: vec![Line::new(Series::Cpu, color)],
         max: 100.0,
         color,
+        quiet: false,
     });
     let color = p.graph(c.memory);
     v.push(Entry {
@@ -178,7 +190,23 @@ fn entries(cx: &Cx<'_>) -> Vec<Entry> {
         lines: vec![Line::new(Series::Memory, color)],
         max: 100.0,
         color,
+        quiet: false,
     });
+    let color = p.graph(c.gpu);
+    for (i, g) in s.gpus.iter().enumerate() {
+        let na = || t("common.na").to_owned();
+        let temp = g.temperature().map_or_else(String::new, |v| format!("  ({})", f.temp(v)));
+        v.push(Entry {
+            device: Device::Gpu(g.info.luid),
+            title: format!("GPU {i}"),
+            line1: g.info.name.clone(),
+            line2: format!("{}{temp}", g.utilization.map_or_else(na, |v| f.percent0(v))),
+            lines: vec![Line::new(Series::Gpu(g.info.luid), color)],
+            max: 100.0,
+            color,
+            quiet: false,
+        });
+    }
     let color = p.graph(c.disk);
     for d in &s.disks {
         v.push(Entry {
@@ -189,6 +217,7 @@ fn entries(cx: &Cx<'_>) -> Vec<Entry> {
             lines: vec![Line::new(Series::DiskActive(d.info.index), color)],
             max: 100.0,
             color,
+            quiet: false,
         });
     }
     let color = p.graph(c.network);
@@ -208,20 +237,7 @@ fn entries(cx: &Cx<'_>) -> Vec<Entry> {
             lines: net_lines(l, color),
             max: net_max(cx.h, l, 60.0),
             color,
-        });
-    }
-    let color = p.graph(c.gpu);
-    for (i, g) in s.gpus.iter().enumerate() {
-        let na = || t("common.na").to_owned();
-        let temp = g.temperature().map_or_else(String::new, |v| format!("  ({})", f.temp(v)));
-        v.push(Entry {
-            device: Device::Gpu(g.info.luid),
-            title: format!("GPU {i}"),
-            line1: g.info.name.clone(),
-            line2: format!("{}{temp}", g.utilization.map_or_else(na, |v| f.percent0(v))),
-            lines: vec![Line::new(Series::Gpu(g.info.luid), color)],
-            max: 100.0,
-            color,
+            quiet: is_quiet(cx.h, n.info.kind, l),
         });
     }
     v
@@ -244,9 +260,32 @@ fn net_max(h: &History, l: u64, window: f64) -> f64 {
     nice_ceiling(f64::from(m), AXIS_NET)
 }
 
-fn devices(cx: &mut Cx<'_>, ui: &mut Ui, device: &mut Device) {
+fn devices(cx: &mut Cx<'_>, ui: &mut Ui, st: &mut State) {
     ui.spacing_mut().item_spacing.y = 2.0;
-    for e in entries(cx) {
+    // The selected device never disappears from the list.
+    let (quiet, active): (Vec<_>, Vec<_>) = entries(cx).into_iter().partition(|e| e.quiet && e.device != st.device);
+    entry_list(cx, ui, &mut st.device, active);
+    if quiet.is_empty() {
+        return;
+    }
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 4, cx.p.hover);
+    }
+    let glyph = if st.more { icon::DOWN } else { icon::RIGHT };
+    ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::CENTER_CENTER, glyph, icons(10.0), cx.p.weak);
+    let text = tf("perf.more", &[&quiet.len().to_string()]);
+    truncated(ui, pos2(r.min.x + 30.0, r.center().y - 9.0), r.width() - 34.0, &text, 13.0, cx.p.text);
+    if resp.on_hover_text(t("perf.more_tip")).clicked() {
+        st.more = !st.more;
+    }
+    if st.more {
+        entry_list(cx, ui, &mut st.device, quiet);
+    }
+}
+
+fn entry_list(cx: &Cx<'_>, ui: &mut Ui, device: &mut Device, list: Vec<Entry>) {
+    for e in list {
         let h = if e.line2.is_empty() { 58.0 } else { 70.0 };
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
         if !ui.is_rect_visible(r) {

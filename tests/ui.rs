@@ -145,6 +145,97 @@ fn animations_finish_and_stop() {
     assert_eq!(different, 0);
 }
 
+/// Sorting by load gives one list, sorting by name brings the sections back.
+#[test]
+fn sorting_by_load_dissolves_the_sections() {
+    let _guard = shares_language();
+    let cfg = Config { language: LangChoice::En, ..Default::default() };
+    let mut h = open("flat", cfg, Page::Processes, [1200, 800], 1.0);
+    let sections = |h: &Headless| h.texts.iter().filter(|t| t.0.starts_with("Apps (")).count();
+    let click = |h: &mut Headless, title: &str| {
+        let at = h.texts.iter().find(|t| t.0 == title).map(|t| t.1.center()).unwrap();
+        h.click(at, PointerButton::Primary, Modifiers::NONE);
+        h.settle();
+    };
+    assert_eq!(sections(&h), 1);
+    click(&mut h, "CPU");
+    assert_eq!(sections(&h), 0);
+    capture(&h, "flat");
+    click(&mut h, "Name");
+    assert_eq!(sections(&h), 1);
+}
+
+#[test]
+fn empty_search_explains_itself_on_every_list() {
+    let _guard = shares_language();
+    let cfg = Config { language: LangChoice::En, ..Default::default() };
+    let mut h = open("no-results", cfg, Page::Processes, [1100, 700], 1.0);
+    for page in [Page::Processes, Page::AppHistory, Page::Startup, Page::Users, Page::Details, Page::Services] {
+        h.app.go(page);
+        let loaded = wait_for(&mut h, |h| match h.app.page {
+            Page::Services => !h.app.services.is_empty(),
+            Page::Startup => h.app.startup.is_some(),
+            _ => true,
+        });
+        assert!(loaded, "{page:?} did not load");
+        h.app.search = "zzzz-nothing".into();
+        h.settle();
+        assert!(h.contains("No results for “zzzz-nothing”"), "{page:?}");
+        capture(&h, &format!("empty-{page:?}"));
+        assert!(h.click_text("Clear search"), "{page:?}");
+        assert_eq!(h.app.search, "", "{page:?}");
+    }
+}
+
+#[test]
+fn settings_have_sections_and_a_search() {
+    let _guard = shares_language();
+    let cfg = Config { language: LangChoice::En, ..Default::default() };
+    let mut h = open("settings", cfg, Page::Settings, [1120, 760], 1.0);
+    assert!(h.contains("Theme") && !h.contains("Show the mini monitor"));
+    use rtm::ui::pages::settings::Section;
+    for s in Section::ALL {
+        h.app.settings_section = s;
+        h.settle();
+        capture(&h, &format!("settings-{s:?}"));
+    }
+    h.app.search = "notification area".into();
+    h.settle();
+    capture(&h, "settings-search");
+    assert!(h.contains("Minimize to the notification area"));
+    assert!(!h.contains("Theme"));
+    h.app.search = "zzzz-nothing".into();
+    h.settle();
+    assert!(h.click_text("Clear search"));
+    h.settle();
+    assert!(!h.contains("Clear search"));
+}
+
+/// The questions of the first start change nothing unless they are answered.
+#[test]
+fn first_start_asks_once() {
+    let _guard = shares_language();
+    use rtm::ui::dialogs::Dialog;
+    let cfg = Config { language: LangChoice::En, first_start: true, ..Default::default() };
+    let mut h = open("welcome", cfg, Page::Processes, [1000, 700], 1.0);
+    let ask = |h: &mut Headless| {
+        let autostart = h.app.autostart;
+        h.app.dialogs.push(Dialog::Welcome { replace: false, autostart, mini: false });
+        h.settle();
+        assert!(h.contains("Welcome to RustTaskManager"));
+    };
+    ask(&mut h);
+    capture(&h, "welcome");
+    assert!(h.click_text("Skip"));
+    h.settle();
+    assert!(h.app.dialogs.is_empty() && !h.app.cfg.first_start && !h.app.cfg.mini.open);
+    ask(&mut h);
+    assert!(h.click_text("Show the mini monitor"));
+    assert!(h.click_text("Done"));
+    h.settle();
+    assert!(h.app.dialogs.is_empty() && h.app.cfg.mini.open);
+}
+
 /// A harmless child process that only this test looks at.
 struct Child(std::process::Child);
 impl Child {

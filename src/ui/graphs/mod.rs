@@ -1,6 +1,7 @@
 //! Lightweight time-series graphs. Points are reduced to one per pixel column before they
 //! are tessellated, so an hour of history costs no more than a minute.
 use crate::core::history::{History, Series};
+use crate::core::i18n::tf;
 use crate::ui::theme::{Palette, body};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Align2, Color32, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -102,6 +103,12 @@ pub fn graph(ui: &mut Ui, p: &Palette, size: egui::Vec2, h: &History, spec: &Spe
         return resp;
     }
     draw(ui, p, r, h, spec);
+    let age = h.age();
+    if age < 60.0 && r.width() > 260.0 && r.height() > 110.0 {
+        // The curve grows from the right, so the left side is still free.
+        let text = tf("graph.recording", &[&format!("0:{:02}", age as u32)]);
+        ui.painter().text(r.min + vec2(12.0, 10.0), Align2::LEFT_TOP, text, body(12.0), p.weak);
+    }
     if let Some(pos) = resp.hover_pos() {
         let age = f64::from((r.max.x - pos.x) / r.width().max(1.0)) * spec.window;
         let painter = ui.painter().with_clip_rect(r);

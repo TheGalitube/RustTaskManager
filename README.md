@@ -43,6 +43,8 @@ offers pre-releases from `dev`. The program only tells you about a new version; 
 Settings → Replace Task Manager. This is off by default, asks for confirmation and administrator rights,
 and can be undone in the same place. Uninstalling undoes it too. No Windows file is changed.
 
+The first start offers it as well.
+
 - How it behaves and its limits: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - If something goes wrong: [docs/RECOVERY.md](docs/RECOVERY.md)
 

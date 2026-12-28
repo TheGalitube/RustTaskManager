@@ -127,6 +127,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     let mut acts = Vec::new();
+    let search = app.search.clone();
     let ev = Table {
         id: "services",
         columns: &COLUMNS,
@@ -137,6 +138,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         scroll_to: st.scroll,
         default_sort,
         suppressed: &[],
+        search: &search,
     }
     .show(
         ui,
@@ -173,6 +175,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         acts.push(Act::GoToProcess(s.pid));
     }
     app.acts.extend(acts);
+    if ev.clear_search {
+        app.search.clear();
+    }
     if ev.layout_changed {
         app.touch_config();
     }

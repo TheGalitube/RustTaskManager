@@ -21,6 +21,34 @@ const HELP: &str = "RustTaskManager
   --bench-frames       Measure the time to draw lists with 100 to 2000 processes
 ";
 
+/// Finds the first argument that means nothing to us.
+fn unknown(args: &[String]) -> Option<&str> {
+    const PLAIN: [&str; 8] = [
+        "--restore-taskmgr",
+        "--status",
+        "--original",
+        "--version",
+        "--help",
+        "--bench-frames",
+        "--measure-startup",
+        "--replace",
+    ];
+    let mut i = 0;
+    while let Some(a) = args.get(i) {
+        let next = args.get(i + 1);
+        i += match a.as_str() {
+            "--page" if next.is_some_and(|n| Page::from_name(n).is_some()) => 2,
+            "--page" => return Some(next.unwrap_or(a)),
+            "--export" if next.is_some() => 2,
+            "--bench" if next.is_some_and(|n| n.parse::<u64>().is_ok()) => 2,
+            "--bench" => 1,
+            x if PLAIN.contains(&x) || x == rtm::integration::autostart::FLAG => 1,
+            _ => return Some(a),
+        };
+    }
+    None
+}
+
 fn status() -> ExitCode {
     let s = taskmgr::status(&taskmgr::Location::system());
     println!("{s:?}");
@@ -56,8 +84,12 @@ fn main() -> ExitCode {
     // Everything after our own flag comes from Windows and is not meant for us.
     let redirected = taskmgr::redirected_args(&args).is_some();
     if !redirected {
-        if args.iter().any(|a| a.starts_with("--")) {
+        if !args.is_empty() {
             process::attach_parent_console();
+        }
+        if let Some(a) = unknown(&args) {
+            eprintln!("Unknown option or value: {a}\nRustTaskManager --help lists all options.");
+            return ExitCode::from(2);
         }
         if has("--help") {
             print!("{HELP}");
@@ -98,6 +130,7 @@ fn main() -> ExitCode {
         page: value("--page").filter(|_| !redirected).and_then(|n| Page::from_name(n)),
         autostart: !redirected && has(rtm::integration::autostart::FLAG),
         measure_startup: !redirected && has("--measure-startup"),
+        welcome: args.is_empty(),
     };
     // One instance is enough; a second start brings the first one to the front.
     let separate = options.measure_startup || (!redirected && has("--replace"));
@@ -117,5 +150,27 @@ fn main() -> ExitCode {
             }
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_options_are_found() {
+        let check = |s: &str| {
+            let args: Vec<String> = s.split_whitespace().map(str::to_owned).collect();
+            unknown(&args).map(str::to_owned)
+        };
+        for ok in ["", "--page details", "--bench", "--bench 5", "--export a.csv", "--replace --measure-startup"] {
+            assert_eq!(check(ok), None, "{ok}");
+        }
+        assert_eq!(check(rtm::integration::autostart::FLAG), None);
+        assert_eq!(check("--stauts").as_deref(), Some("--stauts"));
+        assert_eq!(check("--page nowhere").as_deref(), Some("nowhere"));
+        assert_eq!(check("--page").as_deref(), Some("--page"));
+        assert_eq!(check("--export").as_deref(), Some("--export"));
+        assert_eq!(check("--status details").as_deref(), Some("details"));
     }
 }

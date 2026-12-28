@@ -11,12 +11,23 @@ Versions follow [Semantic Versioning](https://semver.org). Beta versions look li
 - *Open Windows Task Manager* now works while it is replaced: the replacement pauses until its window
   is there. Before, it could end up in RustTaskManager again, most likely because Windows Task Manager
   starts itself a second time.
+- Settings are divided into sections, and the search field finds single settings. *Replace Task Manager*
+  comes second.
+- The first start asks three questions: replace Task Manager, start with Windows, show the mini monitor.
+  Nothing is preselected, and it can be skipped.
+- Sorted by CPU, memory or another load, processes form one list; sorted by name, the sections return.
+- Performance: the GPU follows memory, and quiet virtual adapters are collected under *More adapters*.
+  Graphs say since when they record.
+- An empty search result says so and offers to clear the search. App history no longer claims to be empty.
+- The mini monitor button has a name and an entry in the menu *View*.
+- *Startup impact* is hidden as long as nothing could be measured.
+- Unknown command line options are reported with exit code 2 instead of being ignored.
 - Fewer reasons for virus scanners to be suspicious: no debugger interface any more, complete version
   information. The start menu has an entry that restores the Windows Task Manager even if a scanner
   has removed RustTaskManager. See `docs/ANTIVIRUS.md`.
 - No more warning about the system when ending an ordinary console program
 - Column menu: missing text added, no longer cut off on tall windows
-- Beta versions look for updates in the Beta channel
+- Beta versions look for updates in the Beta channel; existing settings keep their channel
 
 Not tested yet on a real system: opening the Windows Task Manager while it is replaced, and the
 start menu entry with its question for administrator rights.

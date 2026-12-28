@@ -5,6 +5,7 @@ use crate::config::{Config, Page, Paths, WindowState};
 use crate::core::i18n::t;
 use crate::platform::windows::tray::{HiddenWindow, SystemEvent};
 use crate::platform::windows::{gdi, window};
+use crate::ui::dialogs::Dialog;
 use crate::ui::{mini, render::Renderer, theme};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -104,6 +105,8 @@ pub struct Options {
     pub autostart: bool,
     /// Prints the time to the first frame and to the first process list, then exits.
     pub measure_startup: bool,
+    /// Started by hand, so the questions of the first start may be shown.
+    pub welcome: bool,
 }
 
 struct Shell {
@@ -136,7 +139,10 @@ pub fn run(cfg: Config, paths: Paths, options: Options, started: Instant) -> Res
         let _ = wake.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Wake);
     });
     let placement = cfg.window;
-    let app = App::new(cfg, paths, options.page, notify);
+    let mut app = App::new(cfg, paths, options.page, notify);
+    if options.welcome && app.cfg.first_start {
+        app.dialogs.push(Dialog::Welcome { replace: false, autostart: app.autostart, mini: app.cfg.mini.open });
+    }
     let mut shell = Shell {
         app,
         options,

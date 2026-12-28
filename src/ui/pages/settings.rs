@@ -6,8 +6,10 @@ use crate::core::i18n::{t, tf};
 use crate::core::model::Snapshot;
 use crate::integration::{taskmgr, updates};
 use crate::platform::windows::disk::volume_space;
-use crate::ui::components::widgets::{combo, primary_button, section, setting, toggle};
-use egui::{RichText, Ui};
+use crate::ui::components::widgets::{
+    combo, filtered, nav_bar, nav_text, no_results, primary_button, searching, setting, toggle,
+};
+use egui::{Rect, RichText, Ui, pos2, vec2};
 use std::time::{Duration, Instant};
 
 fn switch(
@@ -46,27 +48,153 @@ fn choose<T: PartialEq + Copy>(
     changed
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Section {
+    #[default]
+    Appearance,
+    Replacement,
+    Monitoring,
+    Window,
+    Gaming,
+    Mini,
+    Alerts,
+    Shortcuts,
+    Updates,
+    About,
+}
+
+impl Section {
+    pub const ALL: [Self; 10] = [
+        Self::Appearance,
+        Self::Replacement,
+        Self::Monitoring,
+        Self::Window,
+        Self::Gaming,
+        Self::Mini,
+        Self::Alerts,
+        Self::Shortcuts,
+        Self::Updates,
+        Self::About,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Appearance => t("settings.appearance"),
+            Self::Replacement => t("integration.title"),
+            Self::Monitoring => t("settings.monitoring"),
+            Self::Window => t("settings.window"),
+            Self::Gaming => t("settings.gaming_section"),
+            Self::Mini => t("mini.title"),
+            Self::Alerts => t("settings.alerts"),
+            Self::Shortcuts => t("settings.shortcuts"),
+            Self::Updates => t("settings.updates"),
+            Self::About => t("settings.about"),
+        }
+    }
+
+    fn show(self, app: &mut App, ui: &mut Ui) {
+        match self {
+            Self::Appearance => appearance(app, ui),
+            Self::Replacement => integration(app, ui),
+            Self::Monitoring => monitoring(app, ui),
+            Self::Window => windowing(app, ui),
+            Self::Gaming => gaming(app, ui),
+            Self::Mini => mini(app, ui),
+            Self::Alerts => alerts(app, ui),
+            Self::Shortcuts => shortcuts(app, ui),
+            Self::Updates => release_channel(app, ui),
+            Self::About => about(app, ui),
+        }
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     app.header(ui, t("page.settings"), |_, _| {});
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+    let query = app.search.trim().to_lowercase();
+    if !query.is_empty() {
+        results(app, ui, &query);
+        return;
+    }
+    let area = ui.available_rect_before_wrap();
+    // Next to a list of sections there must be room for the settings themselves.
+    if area.width() < 700.0 {
+        combo(ui, "settings-section", &mut app.settings_section, &Section::ALL, |s| s.title().into());
+        ui.add_space(6.0);
+        scroll(ui, app.settings_section, |ui| app.settings_section.show(app, ui));
+        return;
+    }
+    let left = Rect::from_min_size(area.min, vec2(190.0, area.height()));
+    let right = Rect::from_min_max(pos2(left.max.x + 20.0, area.min.y), area.max);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+        egui::ScrollArea::vertical().id_salt("sections").auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            let p = app.pal;
+            let mut entries = Vec::new();
+            for s in Section::ALL {
+                let r = nav_text(ui, &p, s.title(), app.settings_section == s);
+                entries.push(r.rect);
+                if r.clicked() {
+                    app.settings_section = s;
+                }
+            }
+            nav_bar(ui, &p, app.settings_section as usize, &entries);
+        });
+    });
+    ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+        scroll(ui, app.settings_section, |ui| app.settings_section.show(app, ui));
+    });
+}
+
+/// Every section keeps its own scroll position.
+fn scroll(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui)) {
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink(false).show(ui, |ui| {
         ui.set_width((ui.available_width() - 12.0).min(900.0));
         ui.spacing_mut().item_spacing.y = 6.0;
-        appearance(app, ui);
-        monitoring(app, ui);
-        windowing(app, ui);
-        gaming(app, ui);
-        mini(app, ui);
-        alerts(app, ui);
-        shortcuts(app, ui);
-        integration(app, ui);
-        release_channel(app, ui);
-        about(app, ui);
+        add(ui);
         ui.add_space(16.0);
     });
 }
 
+/// All settings whose name or description contains the search.
+fn results(app: &mut App, ui: &mut Ui, query: &str) {
+    let area = ui.available_rect_before_wrap();
+    let mut found = 0;
+    scroll(ui, "results", |ui| {
+        for s in Section::ALL {
+            // The name of a section stands for everything in it.
+            let q = if s.title().to_lowercase().contains(query) { String::new() } else { query.to_owned() };
+            found += filtered(ui, s.title(), q, |ui| s.show(app, ui));
+        }
+    });
+    if found == 0 && no_results(ui, &app.pal, area, query) {
+        app.search.clear();
+    }
+}
+
+/// Whether RustTaskManager replaces Task Manager, and whether this copy could.
+pub fn replacement(app: &App) -> (bool, bool) {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let on = matches!(app.integration, taskmgr::Status::On { .. } | taskmgr::Status::Broken { .. });
+    (on, taskmgr::is_protected_location(&exe))
+}
+
+/// The confirmation that comes before the replacement is turned on.
+pub fn replace_request(app: &App) -> Act {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let (text, other) = match &app.integration {
+        taskmgr::Status::Other { command } => {
+            (tf("integration.confirm_other", &[&tf("integration.other", &[command])]), true)
+        }
+        _ => (tf("integration.confirm", &[&exe.to_string_lossy()]), false),
+    };
+    Act::Confirm {
+        title: t("integration.use").into(),
+        text,
+        yes: Box::new(Act::Integration { on: true, replace_other: other }),
+    }
+}
+
 fn appearance(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.appearance"));
     let p = app.pal;
     if choose(app, ui, "settings.theme", "", |c| &mut c.theme, Theme::ALL, |v| t(v.key()).into()) {
         app.shell.push(ShellCommand::ApplyTheme);
@@ -115,7 +243,6 @@ fn appearance(app: &mut App, ui: &mut Ui) {
 }
 
 fn monitoring(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.monitoring"));
     let p = app.pal;
     let mut picked = None;
     setting(ui, &p, t("settings.speed"), t("settings.speed_desc"), |ui| {
@@ -166,7 +293,6 @@ fn monitoring(app: &mut App, ui: &mut Ui) {
 }
 
 fn windowing(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.window"));
     let p = app.pal;
     let mut changed = switch(app, ui, "settings.on_top", "", |c| &mut c.always_on_top);
     changed |= switch(app, ui, "settings.min_tray", "", |c| &mut c.minimize_to_tray);
@@ -183,7 +309,6 @@ fn windowing(app: &mut App, ui: &mut Ui) {
 }
 
 fn gaming(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.gaming_section"));
     let p = app.pal;
     switch(app, ui, "settings.gaming", "settings.gaming_desc", |c| &mut c.gaming);
     let changed = setting(ui, &p, t("settings.gaming_interval"), "", |ui| {
@@ -196,7 +321,6 @@ fn gaming(app: &mut App, ui: &mut Ui) {
 }
 
 fn mini(app: &mut App, ui: &mut Ui) {
-    section(ui, t("mini.title"));
     let p = app.pal;
     let mut open = app.cfg.mini.open;
     if setting(ui, &p, t("mini.toggle"), t("mini.desc"), |ui| toggle(ui, &p, &mut open)) {
@@ -234,8 +358,9 @@ fn mini(app: &mut App, ui: &mut Ui) {
 }
 
 fn alerts(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.alerts"));
-    ui.label(RichText::new(t("settings.alerts_desc")).size(12.0).color(app.pal.weak));
+    if !searching(ui) {
+        ui.label(RichText::new(t("settings.alerts_desc")).size(12.0).color(app.pal.weak));
+    }
     let p = app.pal;
     let mut changed = false;
     type Pick = fn(&mut Alerts) -> &mut Alert;
@@ -274,8 +399,9 @@ fn alerts(app: &mut App, ui: &mut Ui) {
 }
 
 fn shortcuts(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.shortcuts"));
-    ui.label(RichText::new(t("settings.shortcuts_desc")).size(12.0).color(app.pal.weak));
+    if !searching(ui) {
+        ui.label(RichText::new(t("settings.shortcuts_desc")).size(12.0).color(app.pal.weak));
+    }
     let p = app.pal;
     let mut changed = false;
     let s = &mut app.cfg.shortcuts;
@@ -302,10 +428,8 @@ fn shortcuts(app: &mut App, ui: &mut Ui) {
 }
 
 fn integration(app: &mut App, ui: &mut Ui) {
-    section(ui, t("integration.title"));
     let p = app.pal;
-    let exe = std::env::current_exe().unwrap_or_default();
-    let installed = taskmgr::is_protected_location(&exe);
+    let (on, installed) = replacement(app);
     use taskmgr::Status;
     let status = app.integration.clone();
     let (text, bad) = match &status {
@@ -314,35 +438,26 @@ fn integration(app: &mut App, ui: &mut Ui) {
         Status::Broken { exe } => (tf("integration.broken", &[exe]), true),
         Status::Other { command } => (tf("integration.other", &[command]), true),
     };
-    let on = matches!(status, Status::On { .. } | Status::Broken { .. });
     setting(ui, &p, t("integration.use"), t("integration.desc"), |ui| {
         if on {
             if ui.button(t("integration.restore")).clicked() {
                 app.acts.push(Act::Integration { on: false, replace_other: false });
             }
         } else {
-            let other = matches!(status, Status::Other { .. });
             let r = ui.add_enabled_ui(installed, |ui| primary_button(ui, &p, t("integration.enable"))).inner;
             if r.on_disabled_hover_text(t("integration.need_install")).clicked() {
-                let text = if other {
-                    tf("integration.confirm_other", &[&text])
-                } else {
-                    tf("integration.confirm", &[&exe.to_string_lossy()])
-                };
-                app.acts.push(Act::Confirm {
-                    title: t("integration.use").into(),
-                    text,
-                    yes: Box::new(Act::Integration { on: true, replace_other: other }),
-                });
+                app.acts.push(replace_request(app));
             }
         }
     });
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(t("integration.status")).size(12.5).color(p.weak));
-        ui.label(RichText::new(&text).size(12.5).color(if bad { p.error } else { p.text }));
-    });
-    if !installed && !on {
-        ui.label(RichText::new(t("integration.need_install")).size(12.0).color(p.weak));
+    if !searching(ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(t("integration.status")).size(12.5).color(p.weak));
+            ui.label(RichText::new(&text).size(12.5).color(if bad { p.error } else { p.text }));
+        });
+        if !installed && !on {
+            ui.label(RichText::new(t("integration.need_install")).size(12.0).color(p.weak));
+        }
     }
     setting(ui, &p, t("settings.original"), t("settings.original_desc"), |ui| {
         if ui.button(t("common.open")).clicked() {
@@ -352,9 +467,8 @@ fn integration(app: &mut App, ui: &mut Ui) {
 }
 
 fn release_channel(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.updates"));
     let p = app.pal;
-    let label = |c: Channel| format!("{} ({})", t(c.key()), c.branch());
+    let label = |c: Channel| t(c.key()).to_owned();
     if choose(app, ui, "settings.channel", t("settings.channel_desc"), |c| &mut c.channel, Channel::ALL, label) {
         app.update = None;
     }
@@ -380,7 +494,6 @@ fn release_channel(app: &mut App, ui: &mut Ui) {
 }
 
 fn about(app: &mut App, ui: &mut Ui) {
-    section(ui, t("settings.about"));
     let p = app.pal;
     let dir = app.paths.dir.to_string_lossy().into_owned();
     setting(ui, &p, t("settings.data"), &dir, |ui| {

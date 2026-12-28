@@ -1,7 +1,7 @@
 //! Programs that start with Windows.
 use super::*;
 use crate::app::contains_ci;
-use crate::integration::startup::Entry;
+use crate::integration::startup::{Entry, Impact};
 use crate::ui::components::table::{Column, RowStyle, Table, col};
 use crate::ui::components::widgets::{placeholder, tool};
 
@@ -80,6 +80,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let mut icons = std::mem::take(&mut app.icons);
     let mut acts = Vec::new();
+    // Windows only reveals the impact to administrators, and not for every program.
+    let measured = list.iter().any(|e| e.impact != Impact::NotMeasured);
+    let search = app.search.clone();
     let ev = Table {
         id: "startup",
         columns: &COLUMNS,
@@ -89,7 +92,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         totals: None,
         scroll_to: st.scroll,
         default_sort,
-        suppressed: &[],
+        suppressed: if measured { &[] } else { &["impact"] },
+        search: &search,
     }
     .show(
         ui,
@@ -133,6 +137,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     app.icons = icons;
     app.startup = Some(list);
     app.acts.extend(acts);
+    if ev.clear_search {
+        app.search.clear();
+    }
     if ev.layout_changed {
         app.touch_config();
     }

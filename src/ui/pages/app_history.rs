@@ -97,7 +97,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     };
     sort_indices(&mut order, d, key, |i| (list[i].name.to_lowercase(), i as u64));
-    if order.is_empty() {
+    if list.is_empty() {
         placeholder(ui, &p, t("history.empty"));
     } else {
         let rows: Vec<Option<String>> = order.iter().map(|&i| Some(list[i].path.clone())).collect();
@@ -113,6 +113,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 by_path.entry(path.to_string().to_lowercase()).or_insert_with(|| m.clone());
             }
         }
+        let search = app.search.clone();
         let ev = Table {
             id: "history",
             columns: &COLUMNS,
@@ -123,6 +124,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             scroll_to: st.scroll,
             default_sort,
             suppressed: &[],
+            search: &search,
         }
         .show(
             ui,
@@ -156,6 +158,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.icons = icons;
         select(&ev, &rows, &mut st.sel, &mut st.scroll, |i| Some(list[*order.get(i)?].name.clone()));
         app.acts.extend(acts);
+        if ev.clear_search {
+            app.search.clear();
+        }
         if ev.layout_changed {
             app.touch_config();
         }

@@ -225,6 +225,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let mut icons = std::mem::take(&mut app.icons);
     let mut acts = Vec::new();
+    let search = app.search.clone();
     let ev = Table {
         id: "details",
         columns: &COLUMNS,
@@ -235,6 +236,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         scroll_to: st.scroll,
         default_sort,
         suppressed: &[],
+        search: &search,
     }
     .show(
         ui,
@@ -273,6 +275,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     {
         let s = summary(app, p);
         app.acts.push(Act::Copy(s));
+    }
+    if ev.clear_search {
+        app.search.clear();
     }
     if ev.layout_changed {
         app.touch_config();

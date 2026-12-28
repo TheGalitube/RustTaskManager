@@ -1,6 +1,7 @@
 //! Virtualized table: only visible rows are ever built or painted.
 use crate::config::TableState;
 use crate::core::i18n::t;
+use crate::ui::components::widgets::no_results;
 use crate::ui::theme::{Palette, body, bold, icon, icons};
 use egui::{Align2, Color32, CursorIcon, FontId, Key, Modifiers, Pos2, Rect, Sense, Stroke, TextureId, Ui, pos2, vec2};
 
@@ -107,6 +108,7 @@ pub struct TableEvents {
     /// The cell under the pointer, for "copy value".
     pub hovered: Option<(usize, &'static str)>,
     pub layout_changed: bool,
+    pub clear_search: bool,
 }
 
 pub struct Table<'a> {
@@ -122,6 +124,8 @@ pub struct Table<'a> {
     pub default_sort: (&'static str, bool),
     /// Columns that cannot show data here and are hidden unless requested explicitly.
     pub suppressed: &'a [&'static str],
+    /// The current search, to explain an empty list.
+    pub search: &'a str,
 }
 
 pub const ROW: f32 = 26.0;
@@ -383,8 +387,12 @@ impl Table<'_> {
             d.insert_temp(scroll_id, out.state.clamped_offset().x);
             d.insert_temp(scroll_id.with("y"), out.state.clamped_offset().y);
         });
+        let search = self.search;
         self.header(ui, header, &visible, &xs, &widths, offset_x, &mut ev);
         // Without any other focus the table itself reacts to the keyboard.
+        if rows == 0 && !search.is_empty() {
+            ev.clear_search = no_results(ui, p, out.inner_rect, search);
+        }
         if out.inner || ui.ctx().memory(|m| m.focused().is_none()) {
             keyboard(ui, out.inner_rect.height(), &mut ev);
         }

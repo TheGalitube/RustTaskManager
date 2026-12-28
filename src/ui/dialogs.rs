@@ -5,6 +5,7 @@ use crate::core::i18n::{t, tf};
 use crate::core::model::*;
 use crate::platform::windows::wait_chain::Chain;
 use crate::ui::components::widgets::{facts, primary_button};
+use crate::ui::pages;
 use crate::ui::theme::bold;
 use egui::{Align, Id, Layout, Modal, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -13,6 +14,12 @@ pub enum Dialog {
         title: String,
         text: String,
         yes: Act,
+    },
+    /// Three questions on the first start.
+    Welcome {
+        replace: bool,
+        autostart: bool,
+        mini: bool,
     },
     Run {
         command: String,
@@ -51,8 +58,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             close_top = r.inner || r.should_close();
         }
     }
-    if close_top {
-        dialogs.pop();
+    if close_top && let Some(Dialog::Welcome { .. }) = dialogs.pop() {
+        // Asked once, whatever the answer was.
+        app.cfg.first_start = false;
+        app.touch_config();
     }
     // Actions run after this may open further dialogs.
     dialogs.append(&mut app.dialogs);
@@ -87,6 +96,41 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> bool {
             let (y, n) = buttons(app, ui, Some(t("common.continue")), t("common.cancel"));
             if y {
                 app.acts.push(yes.clone());
+            }
+            y || n
+        }
+        Dialog::Welcome { replace, autostart, mini } => {
+            ui.set_width(480.0);
+            heading(ui, t("welcome.title"));
+            ui.label(t("welcome.text"));
+            ui.add_space(8.0);
+            let (on, able) = pages::settings::replacement(app);
+            let weak = app.pal.weak;
+            let mut ask = |able: bool, v: &mut bool, title: &str, desc: &str| {
+                ui.add_enabled(able, egui::Checkbox::new(v, title));
+                ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    ui.add(egui::Label::new(RichText::new(desc).size(12.0).color(weak)).wrap());
+                });
+                ui.add_space(6.0);
+            };
+            let mut shown = *replace || on;
+            let why = if able || on { "welcome.replace_desc" } else { "integration.need_install" };
+            ask(able && !on, &mut shown, t("welcome.replace"), t(why));
+            *replace = shown && !on;
+            ask(true, autostart, t("settings.autostart"), t("settings.autostart_desc"));
+            ask(true, mini, t("welcome.mini"), t("mini.desc"));
+            let (y, n) = buttons(app, ui, Some(t("welcome.done")), t("welcome.skip"));
+            if y {
+                if *autostart != app.autostart {
+                    app.acts.push(Act::Autostart(*autostart));
+                }
+                if *mini != app.cfg.mini.open {
+                    app.acts.push(Act::ToggleMini);
+                }
+                if *replace {
+                    app.acts.push(pages::settings::replace_request(app));
+                }
             }
             y || n
         }

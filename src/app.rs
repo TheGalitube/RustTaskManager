@@ -203,6 +203,7 @@ pub struct App {
     pub performance: pages::performance::State,
     pub history: pages::app_history::State,
     pub startup_page: pages::startup::State,
+    pub settings_section: pages::settings::Section,
     pub users: pages::users::State,
     pub details: pages::details::State,
     pub services_page: pages::services::State,
@@ -253,6 +254,7 @@ impl App {
             performance: Default::default(),
             history: Default::default(),
             startup_page: Default::default(),
+            settings_section: Default::default(),
             users: Default::default(),
             details: Default::default(),
             services_page: Default::default(),
@@ -475,15 +477,18 @@ impl App {
             let room = ui.available_width();
             let w = (room * 0.5).clamp(160.0, 460.0);
             ui.add_space(((room - w) / 2.0 - 20.0).max(0.0));
-            let searchable = !matches!(self.page, Page::Settings | Page::Performance);
-            if widgets::search(ui, &p, &mut self.search, w, std::mem::take(&mut self.focus_search)) && !searchable {
+            let searchable = self.page != Page::Performance;
+            let hint = t(if self.page == Page::Settings { "search.settings" } else { "search.hint" });
+            if widgets::search(ui, &p, &mut self.search, hint, w, std::mem::take(&mut self.focus_search)) && !searchable
+            {
                 // Typing on a page without a list searches the processes instead.
                 let s = std::mem::take(&mut self.search);
                 self.go(Page::Processes);
                 self.search = s;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::tool(ui, &p, icon::MINI, "", true).on_hover_text(t("mini.toggle")).clicked() {
+                let label = if ui.ctx().content_rect().width() >= 1000.0 { t("mini.toggle") } else { "" };
+                if widgets::tool(ui, &p, icon::MINI, label, true).on_hover_text(t("mini.desc")).clicked() {
                     self.acts.push(Act::ToggleMini);
                 }
                 let (g, k) = if self.paused { (icon::PLAY, "tool.resume") } else { (icon::PAUSE, "tool.pause") };

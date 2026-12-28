@@ -160,6 +160,11 @@ impl History {
         m
     }
 
+    /// Seconds since the oldest kept value.
+    pub fn age(&self) -> f64 {
+        self.times.len().checked_sub(1).and_then(|i| self.times.back(i)).map_or(0.0, |t| self.clock - t)
+    }
+
     pub fn len(&self) -> usize {
         self.times.len()
     }
