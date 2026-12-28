@@ -91,15 +91,19 @@ fn rapid_process_churn() {
             c.kill().unwrap();
             c.wait().unwrap();
         }
-        let snap = s.sample(&d);
-        cpu_is_sane(&snap);
-        // A PID may be reused at once, even by a `ping.exe` of another test, but never with the
-        // same creation time.
-        for key in keys {
-            if let Some(p) = snap.by_pid(key.pid) {
-                assert!(p.key != key, "round {round}: ended process is still listed, {} threads", p.threads);
-                println!("PID {} was reused by {}", key.pid, p.name);
+        // Windows reports a process as ended slightly before its last thread is gone, so it may
+        // still be listed for a moment. Compared by identity, as a PID may be reused at once.
+        let ended = Instant::now();
+        loop {
+            let snap = s.sample(&d);
+            cpu_is_sane(&snap);
+            let left = keys.iter().filter(|k| snap.by_pid(k.pid).is_some_and(|p| p.key == **k)).count();
+            if left == 0 {
+                break;
             }
+            println!("round {round}: {left} still listed after {:?}", ended.elapsed());
+            assert!(ended.elapsed() < Duration::from_secs(1), "round {round}: ended processes stay listed");
+            sleep(10);
         }
     }
     for mut c in alive {
