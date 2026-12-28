@@ -174,6 +174,7 @@ fn performance_devices_and_compact_view() {
 fn search_sort_tree_and_dialogs() {
     let mut h =
         open("search", Config { language: LangChoice::En, ..Default::default() }, Page::Processes, [1200, 800], 1.0);
+    capture(&h, "search-start");
     // Sort by memory: the first click sorts descending.
     let header = h.texts.iter().filter(|t| t.0 == "Memory").map(|t| t.1.center()).next().unwrap();
     h.click(header, egui::PointerButton::Primary, egui::Modifiers::NONE);

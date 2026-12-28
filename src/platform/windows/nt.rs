@@ -157,6 +157,8 @@ impl ProcessEnumerator {
                 } else {
                     std::slice::from_raw_parts(p.name.Buffer, p.name.Length as usize / 2)
                 };
+                // The administrator format holds the full path instead of the file name.
+                let name = name.rsplit(|c| *c == u16::from(b'\\')).next().unwrap_or(name);
                 f(
                     RawProcess {
                         pid: p.pid as u32,
@@ -287,6 +289,38 @@ pub fn image_path_nt(pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnose_full_record() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join("rtm-diagnose");
+        let mut file = std::fs::File::create(&path).unwrap();
+        for round in 0..3 {
+            let mut e = ProcessEnumerator::default();
+            e.query().unwrap();
+            println!("round {round} full {} path {path:?}", e.full);
+            let base = e.buf.as_ptr::<u8>();
+            let mut off = 0;
+            loop {
+                unsafe {
+                    let p = base.add(off).cast::<Spi>().read_unaligned();
+                    let own = p.pid as u32 == std::process::id();
+                    if own || (round == 0 && off < 40000) {
+                        let name = if p.name.Buffer.is_null() { &[][..] } else {
+                            std::slice::from_raw_parts(p.name.Buffer, p.name.Length as usize / 2) };
+                        let tail = off + size_of::<Spi>() + p.threads as usize * EXTENDED_THREAD_SIZE;
+                        let words: Vec<u64> = (0..12).map(|i| base.add(tail + i * 8).cast::<u64>().read_unaligned()).collect();
+                        println!("pid {} threads {} next {} tail {} {:?} {:x?} io {:?}", p.pid, p.threads, p.next, tail - off, String::from_utf16_lossy(name), words, p.io);
+                    }
+                    if p.next == 0 { break; }
+                    off += p.next as usize;
+                }
+            }
+            file.write_all(&vec![1u8; 16 << 20]).unwrap();
+            file.sync_all().unwrap();
+        }
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn struct_sizes_match_x64_layout() {
