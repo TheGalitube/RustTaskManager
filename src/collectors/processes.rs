@@ -215,10 +215,14 @@ mod tests {
         let one_core = 100.0 / c.processors as f32;
         assert!(me.cpu > one_core * 0.5, "{} of {one_core}", me.cpu);
         assert!(v.iter().map(|p| p.cpu).sum::<f32>() < 115.0);
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        let v = c.sample(true);
-        let me = v.iter().find(|p| p.key.pid == std::process::id()).unwrap();
-        assert!(me.meta.resolved && me.meta.path.is_some());
+        // Paths and icons are read in the background; other tests compete for the disk.
+        let resolved = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let v = c.sample(true);
+            let me = v.iter().find(|p| p.key.pid == std::process::id()).unwrap();
+            me.meta.resolved && me.meta.path.is_some()
+        });
+        assert!(resolved);
     }
 
     #[test]
