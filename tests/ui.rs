@@ -379,6 +379,63 @@ fn performance_devices_and_compact_view() {
     assert!(h.contains("Startup apps"));
 }
 
+/// The sizes at which values used to be left alone in a row.
+#[test]
+fn performance_values_in_small_windows() {
+    let _guard = shares_language();
+    use rtm::ui::pages::performance::Device;
+    let cfg = Config { language: LangChoice::En, theme: Theme::Dark, ..Default::default() };
+    for size in [[849, 730], [700, 640]] {
+        let mut h = open("perf-small", cfg.clone(), Page::Performance, size, 1.0);
+        h.wait_samples(6, Duration::from_secs(20));
+        let s = h.app.snap.clone();
+        let mut all = vec![Device::Cpu, Device::Memory];
+        all.extend(s.disks.iter().take(1).map(|d| Device::Disk(d.info.index)));
+        all.extend(s.nets.iter().take(1).map(|n| Device::Net(n.info.luid)));
+        all.extend(s.gpus.iter().take(1).map(|g| Device::Gpu(g.info.luid)));
+        for (i, d) in all.into_iter().enumerate() {
+            h.app.performance.device = d;
+            h.settle();
+            capture(&h, &format!("small-{}-{i}", size[0]));
+            if d == Device::Cpu {
+                assert!(h.contains("Utilization") && h.contains("Temperature"));
+            }
+        }
+    }
+}
+
+#[test]
+fn updates_are_offered_and_show_their_progress() {
+    let _guard = shares_language();
+    use rtm::integration::updates::{CONFIRM, Outcome, Progress, Setup};
+    let cfg = Config { language: LangChoice::En, theme: Theme::Dark, ..Default::default() };
+    let mut h = open("update", cfg, Page::Processes, [849, 730], 1.0);
+    assert!(!h.contains("Update available"));
+    // The address does not exist: nothing may be downloaded here.
+    let setup = Setup { name: "x.exe".into(), path: "/none".into(), size: 1, sha256: String::new() };
+    let url = "https://github.com/".into();
+    h.app.update = Some(Outcome::Available { version: "v9.0.0".into(), url, setup: Some(setup) });
+    h.app.installed = false;
+    h.settle();
+    capture(&h, "update-hint");
+    assert!(h.click_text("Update available"));
+    h.settle();
+    assert!(h.contains("This copy was not installed") && !h.contains("Update now"));
+    h.app.installed = true;
+    h.settle();
+    capture(&h, "update-ready");
+    assert!(h.contains("Update now"));
+    let p = std::sync::Arc::new(Progress::default());
+    p.set(42, &|| ());
+    h.app.updating = Some(p.clone());
+    h.settle();
+    capture(&h, "update-loading");
+    assert!(h.contains("42 %"));
+    p.set(CONFIRM, &|| ());
+    h.settle();
+    assert!(h.contains("Please confirm the Windows prompt."));
+}
+
 #[test]
 fn search_sort_tree_and_dialogs() {
     let _guard = shares_language();

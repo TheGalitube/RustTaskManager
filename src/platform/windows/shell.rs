@@ -29,6 +29,11 @@ pub fn open(file: &str, args: &str) -> Result<()> {
     execute(None, file, args, None, 0).map(drop)
 }
 
+/// Like [`open`], but returns the started process, if there is one.
+pub fn start(file: &str, args: &str) -> Result<Option<Handle>> {
+    execute(None, file, args, None, 0)
+}
+
 /// Same through the standard UAC prompt.
 pub fn open_as_admin(file: &str, args: &str) -> Result<()> {
     execute(Some("runas"), file, args, None, 0).map(drop)

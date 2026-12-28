@@ -472,22 +472,34 @@ fn release_channel(app: &mut App, ui: &mut Ui) {
     if choose(app, ui, "settings.channel", t("settings.channel_desc"), |c| &mut c.channel, Channel::ALL, label) {
         app.update = None;
     }
+    let installed = app.installed;
     let text = match &app.update {
         _ if app.checking_update => t("update.checking").to_owned(),
         None => tf("update.version", &[updates::VERSION]),
         Some(updates::Outcome::UpToDate) => tf("update.current", &[updates::VERSION]),
-        Some(updates::Outcome::Available { version, .. }) => tf("update.available", &[version]),
+        Some(updates::Outcome::Available { version, .. }) => match app.updating.as_ref().map(|u| u.percent()) {
+            Some(Some(p)) => tf("update.downloading", &[&p.to_string()]),
+            Some(None) => t("update.confirm").to_owned(),
+            None if installed => tf("update.available", &[version]),
+            None => format!("{} {}", tf("update.available", &[version]), t("update.manual")),
+        },
         Some(updates::Outcome::NoReleases) => t("update.none").to_owned(),
         Some(updates::Outcome::Failed(e)) => tf("update.failed", &[e]),
     };
+    let busy = app.checking_update || app.updating.is_some();
     setting(ui, &p, t("update.title"), &text, |ui| {
-        if ui.add_enabled(!app.checking_update, egui::Button::new(t("update.check"))).clicked() {
+        if let Some(updates::Outcome::Available { url, setup, .. }) = &app.update {
+            if installed && setup.is_some() {
+                let r = ui.add_enabled_ui(!busy, |ui| primary_button(ui, &p, t("update.install"))).inner;
+                if r.on_hover_text(t("update.install_tip")).clicked() {
+                    app.acts.push(Act::InstallUpdate);
+                }
+            }
+            if ui.button(t("update.open")).clicked() {
+                app.acts.push(Act::OpenUrl(url.clone()));
+            }
+        } else if ui.add_enabled(!busy, egui::Button::new(t("update.check"))).clicked() {
             app.acts.push(Act::CheckUpdates);
-        }
-        if let Some(updates::Outcome::Available { url, .. }) = &app.update
-            && primary_button(ui, &p, t("update.open")).clicked()
-        {
-            app.acts.push(Act::OpenUrl(url.clone()));
         }
     });
     switch(app, ui, "update.auto", "update.auto_desc", |c| &mut c.auto_update_check);

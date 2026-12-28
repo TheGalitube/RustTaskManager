@@ -11,8 +11,8 @@ Windows 11 Task Manager, needs little CPU time and memory, and can take its plac
 - **More detail:** process tree, up to an hour of history, GPU sensors, memory dump, wait chain, export
 - **Mini monitor, Gaming Mode and alerts**
 - **English and German**, light and dark
-- **Nothing in the background:** no service, no driver, no telemetry. Internet access only for the update
-  check, which runs when you ask for it or switch it on
+- **Nothing in the background:** no service, no driver, no telemetry. Internet access only for updates:
+  the check runs when you ask for it or switch it on, the download only after your click
 - **Honest values:** what Windows does not tell is shown as "N/A" with the reason, never as zero
 
 What is different from Task Manager: [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md).
@@ -36,7 +36,9 @@ see [ANTIVIRUS.md](docs/ANTIVIRUS.md).
 ### Stable or Beta
 
 Settings → Updates → *Release channel*. **Stable** offers releases from the branch `main`, **Beta** also
-offers pre-releases from `dev`. The program only tells you about a new version; you install it yourself.
+offers pre-releases from `dev`. *Update now* downloads the
+installer from GitHub, compares it with the checksum GitHub states and installs it after the Windows
+prompt. Portable copies only open the download page.
 
 ## Replacing Task Manager
 

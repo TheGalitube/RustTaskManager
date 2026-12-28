@@ -448,6 +448,18 @@ pub fn announce_running() {
     unsafe { CreateMutexW(std::ptr::null(), 0, wide(RUNNING_MUTEX).as_ptr()) };
 }
 
+/// Also true if the object belongs to an elevated program and may not be opened.
+pub fn named_mutex_exists(name: &str) -> bool {
+    match Handle::new(unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(name).as_ptr()) }) {
+        Ok(_) => true,
+        Err(e) => e == WinError::ACCESS_DENIED,
+    }
+}
+
+pub fn has_exited(h: &Handle) -> bool {
+    unsafe { WaitForSingleObject(h.raw(), 0) == WAIT_OBJECT_0 }
+}
+
 /// Of the whole computer. The standard library would only count those this process may use.
 pub fn logical_processors() -> u32 {
     unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1)

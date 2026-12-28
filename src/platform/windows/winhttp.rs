@@ -1,4 +1,4 @@
-//! One small HTTPS GET, used only for the update check the user asks for.
+//! HTTPS GET, used only for the update check and the download the user asks for.
 use super::{Result, WinError, check, wide};
 use windows_sys::Win32::Networking::WinHttp::*;
 
@@ -18,6 +18,12 @@ const MAX_BODY: usize = 4 << 20;
 
 /// Returns `(HTTP status, body)`.
 pub fn get(host: &str, path: &str) -> Result<(u32, Vec<u8>)> {
+    get_with(host, path, MAX_BODY, |_| ())
+}
+
+/// Reads at most about `max` bytes and reports how many have arrived. Redirects are followed,
+/// but never from HTTPS to HTTP.
+pub fn get_with(host: &str, path: &str, max: usize, mut progress: impl FnMut(usize)) -> Result<(u32, Vec<u8>)> {
     let null = std::ptr::null();
     unsafe {
         let agent = wide("RustTaskManager");
@@ -49,10 +55,11 @@ pub fn get(host: &str, path: &str) -> Result<(u32, Vec<u8>)> {
         loop {
             let mut n = 0;
             check(WinHttpReadData(r.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n))?;
-            if n == 0 || body.len() > MAX_BODY {
+            if n == 0 || body.len() > max {
                 return Ok((code, body));
             }
             body.extend_from_slice(&buf[..n as usize]);
+            progress(body.len());
         }
     }
 }

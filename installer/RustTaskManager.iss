@@ -74,11 +74,37 @@ Name: "{autodesktop}\RustTaskManager"; Filename: "{app}\RustTaskManager.exe"; Ta
 
 [Run]
 Filename: "{app}\RustTaskManager.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; After an update from within the program.
+Filename: "{app}\RustTaskManager.exe"; Flags: nowait runasoriginaluser; Check: Updating
 
 [Code]
 const
   Ifeo = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe';
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+{ Started by the program itself, see src/integration/updates.rs. }
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+{ Runs with administrator rights. The mutex tells the program that it may exit now. }
+function InitializeSetup: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  if Updating then
+  begin
+    CreateMutex('RustTaskManager.Updating');
+    I := 0;
+    while CheckForMutexes('RustTaskManager.Running') and (I < 100) do
+    begin
+      Sleep(100);
+      I := I + 1;
+    end;
+  end;
+end;
 
 function Replaced: Boolean;
 var

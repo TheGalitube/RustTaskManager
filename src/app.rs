@@ -53,6 +53,7 @@ pub enum Act {
     ResetHistory,
     ResetSettings,
     CheckUpdates,
+    InstallUpdate,
     OpenUrl(String),
     Export { json: bool },
     ToggleMini,
@@ -199,6 +200,10 @@ pub struct App {
     pub autostart: bool,
     pub update: Option<updates::Outcome>,
     pub checking_update: bool,
+    /// Set up by the installer, so an update can replace it. Not a portable copy or a build.
+    pub installed: bool,
+    /// Set while the new version is downloaded and its installer starts.
+    pub updating: Option<Arc<updates::Progress>>,
     pub processes: pages::processes::State,
     pub performance: pages::performance::State,
     pub history: pages::app_history::State,
@@ -222,6 +227,8 @@ impl App {
         let page = page.unwrap_or(cfg.start_page);
         let n = notify.clone();
         let worker = Worker::start(apps, demand(&cfg, page, false, false, false), move || n());
+        let exe = std::env::current_exe().unwrap_or_default();
+        let installed = !paths.portable && taskmgr::is_protected_location(&exe);
         let mut app = Self {
             pal: Palette::from_config(&cfg),
             fmt: cfg.fmt(),
@@ -250,6 +257,8 @@ impl App {
             autostart: false,
             update: None,
             checking_update: false,
+            installed,
+            updating: None,
             processes: Default::default(),
             performance: Default::default(),
             history: Default::default(),
@@ -373,6 +382,20 @@ impl App {
             Done::Update(o) => {
                 self.checking_update = false;
                 self.update = Some(o);
+            }
+            Done::Installer(r) => {
+                self.updating = None;
+                match r {
+                    // The installer waits for this program to exit and starts the new version.
+                    Ok(()) => {
+                        self.save_now();
+                        self.shell.push(ShellCommand::Quit);
+                    }
+                    Err(updates::InstallError::Cancelled) => {}
+                    Err(updates::InstallError::Damaged) => self.error(t("update.damaged").into()),
+                    Err(updates::InstallError::Http(c)) => self.error(tf("update.failed", &[&format!("HTTP {c}")])),
+                    Err(updates::InstallError::Windows(e)) => self.error(tf("update.failed", &[&explain(e)])),
+                }
             }
             Done::WaitChain { name, result } => match result {
                 Ok(chains) => self.dialogs.push(Dialog::WaitChain { name, chains }),
@@ -540,6 +563,12 @@ impl App {
             entries.push(r.rect);
             if r.clicked() {
                 self.go(Page::Settings);
+            }
+            if matches!(self.update, Some(updates::Outcome::Available { .. }))
+                && widgets::nav(ui, &p, icon::UPDATE, t("update.hint"), false, open).clicked()
+            {
+                self.go(Page::Settings);
+                self.settings_section = pages::settings::Section::Updates;
             }
         });
         widgets::nav_bar(ui, &p, selected, &entries);
@@ -769,6 +798,15 @@ impl App {
             Act::CheckUpdates => {
                 self.checking_update = true;
                 self.jobs.check_updates(self.cfg.channel);
+            }
+            Act::InstallUpdate => {
+                if let Some(updates::Outcome::Available { setup: Some(s), .. }) = &self.update
+                    && self.updating.is_none()
+                {
+                    let progress = Arc::new(updates::Progress::default());
+                    self.jobs.install_update(s.clone(), progress.clone());
+                    self.updating = Some(progress);
+                }
             }
             Act::Export { json } => self.export(json),
             Act::ToggleMini => {

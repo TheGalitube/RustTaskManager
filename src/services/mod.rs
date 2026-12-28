@@ -17,6 +17,7 @@ pub enum Done {
         success: Option<String>,
     },
     Update(updates::Outcome),
+    Installer(std::result::Result<(), updates::InstallError>),
     WaitChain {
         name: String,
         result: Result<Vec<wait_chain::Chain>>,
@@ -100,6 +101,11 @@ impl Jobs {
 
     pub fn check_updates(&self, channel: crate::config::Channel) {
         self.spawn(move || Done::Update(updates::check(channel)));
+    }
+
+    pub fn install_update(&self, setup: updates::Setup, progress: Arc<updates::Progress>) {
+        let notify = self.notify.clone();
+        self.spawn(move || Done::Installer(updates::install(&setup, &progress, &*notify)));
     }
 
     pub fn wait_chain(&self, pid: u32, name: String) {

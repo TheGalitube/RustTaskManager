@@ -179,29 +179,85 @@ fn section(ui: &mut Ui, title: &str) {
     ui.label(egui::RichText::new(title).font(bold(13.5)));
 }
 
-/// Large values with captions above, flowing into as many rows as needed.
+/// Splits `widths` into rows of equal length that fit into `width`. Returns the number of columns
+/// and where each one starts. Rows are balanced: seven items become 4 + 3 rather than 6 + 1.
+fn balanced(widths: &[f32], width: f32, gap: f32) -> (usize, Vec<f32>) {
+    let n = widths.len().max(1);
+    for rows in 1..=n {
+        let cols = n.div_ceil(rows);
+        let mut wide = vec![0.0f32; cols];
+        for (i, w) in widths.iter().enumerate() {
+            wide[i % cols] = wide[i % cols].max(*w);
+        }
+        let need = wide.iter().sum::<f32>() + gap * (cols - 1) as f32;
+        if need > width && cols > 1 {
+            continue;
+        }
+        // Even columns look calmest; without room for that, the rest is shared out.
+        let even = (width + gap) / cols as f32;
+        if wide.iter().all(|w| w + gap <= even) {
+            return (cols, (0..cols).map(|c| c as f32 * even.min(150.0)).collect());
+        }
+        let extra = ((width - need) / cols as f32).clamp(0.0, 40.0);
+        let mut x = 0.0;
+        let starts = wide
+            .iter()
+            .map(|w| {
+                let start = x;
+                x += w + gap + extra;
+                start
+            })
+            .collect();
+        return (cols, starts);
+    }
+    (1, vec![0.0])
+}
+
+/// Large values with captions above, in as many aligned rows as needed.
 pub fn stats(ui: &mut Ui, p: &Palette, width: f32, items: &[(&str, String, Option<&str>)]) {
     const H: f32 = 42.0;
-    let mut placed = Vec::with_capacity(items.len());
-    let (mut x, mut y) = (0.0f32, 0.0);
-    for (caption, value, tip) in items {
-        let c = ui.painter().layout_no_wrap((*caption).to_owned(), body(12.0), p.weak);
-        let v = ui.painter().layout_no_wrap(value.clone(), body(18.0), p.text);
-        let w = c.size().x.max(v.size().x);
-        if x > 0.0 && x + w > width {
-            (x, y) = (0.0, y + H + 6.0);
-        }
-        placed.push((vec2(x, y), w, c, v, value, tip));
-        x += w + 24.0;
-    }
-    let (r, _) = ui.allocate_exact_size(vec2(width, y + H), Sense::hover());
-    for (i, (at, w, c, v, value, tip)) in placed.into_iter().enumerate() {
-        let min = r.min + at;
+    let texts: Vec<_> = items
+        .iter()
+        .map(|(caption, value, _)| {
+            let c = ui.painter().layout_no_wrap((*caption).to_owned(), body(12.0), p.weak);
+            (c, ui.painter().layout_no_wrap(value.clone(), body(18.0), p.text))
+        })
+        .collect();
+    let widths: Vec<f32> = texts.iter().map(|(c, v)| c.size().x.max(v.size().x)).collect();
+    let (cols, starts) = balanced(&widths, width, 20.0);
+    let rows = items.len().div_ceil(cols) as f32;
+    let (r, _) = ui.allocate_exact_size(vec2(width, rows * (H + 8.0) - 8.0), Sense::hover());
+    for (i, ((c, v), (_, value, tip))) in texts.into_iter().zip(items).enumerate() {
+        let min = r.min + vec2(starts[i % cols], (i / cols) as f32 * (H + 8.0));
         ui.painter().galley(min, c, p.weak);
         ui.painter().galley(min + vec2(0.0, 16.0), v, p.text);
         let id = ui.scope_id().with(("stat", i));
-        copyable(ui.interact(Rect::from_min_size(min, vec2(w, H)), id, Sense::click()), value, *tip);
+        copyable(ui.interact(Rect::from_min_size(min, vec2(widths[i], H)), id, Sense::click()), value, *tip);
     }
+}
+
+/// [`facts`] in two columns if both fit next to each other.
+pub fn facts_wide(ui: &mut Ui, p: &Palette, id: &str, rows: &[(&str, String, Option<&str>)]) {
+    let measure = |s: &str| ui.painter().layout_no_wrap(s.to_owned(), body(12.5), p.text).size().x;
+    let width = |rows: &[(&str, String, Option<&str>)]| {
+        let max = |f: &dyn Fn(&(&str, String, Option<&str>)) -> f32| rows.iter().map(f).fold(0.0, f32::max);
+        max(&|r| measure(&format!("{}:", r.0))) + 18.0 + max(&|r| measure(&r.1))
+    };
+    let (left, right) = rows.split_at(rows.len().div_ceil(2));
+    let (half, gap) = (ui.available_width() / 2.0, 28.0);
+    let (l, r) = (width(left), width(right));
+    if rows.len() < 4 || l + gap + r > ui.available_width() {
+        return facts(ui, p, id, rows);
+    }
+    ui.horizontal_top(|ui| {
+        // The second column starts in the middle unless it needs to start earlier or later.
+        let start = (l + gap).max(half.min(2.0 * half - r));
+        ui.allocate_ui_with_layout(vec2(start, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(start - ui.spacing().item_spacing.x);
+            facts(ui, p, id, left);
+        });
+        ui.vertical(|ui| facts(ui, p, &format!("{id}-2"), right));
+    });
 }
 
 /// One line of text that ends in "…" when it does not fit.
@@ -231,7 +287,9 @@ pub fn facts(ui: &mut Ui, p: &Palette, id: &str, rows: &[(&str, String, Option<&
     ui.spacing_mut().interact_size.y = 17.0;
     egui::Grid::new(id).num_columns(2).spacing(vec2(18.0, 3.0)).show(ui, |ui| {
         for (k, v, tip) in rows {
-            ui.label(egui::RichText::new(format!("{k}:")).size(12.5).color(p.weak));
+            // As many lines as the value, so that the name is next to the first one.
+            let name = format!("{k}:{}", "\n".repeat(v.matches('\n').count()));
+            ui.label(egui::RichText::new(name).size(12.5).color(p.weak));
             let r = ui.label(egui::RichText::new(v).size(12.5));
             copyable(r, v, *tip);
             ui.end_row();
@@ -290,4 +348,25 @@ pub fn search(ui: &mut Ui, p: &Palette, text: &mut String, hint: &str, width: f3
         }
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_balanced_and_fit() {
+        // Seven values of the processor page: one row, 4 + 3, never 6 + 1.
+        let w = [50.0, 72.0, 54.0, 53.0, 62.0, 80.0, 66.0];
+        assert_eq!(balanced(&w, 900.0, 20.0).0, 7);
+        assert_eq!(balanced(&w, 513.0, 20.0).0, 4);
+        assert_eq!(balanced(&w, 60.0, 20.0).0, 1);
+        for width in 80..900 {
+            let (cols, starts) = balanced(&w, width as f32, 20.0);
+            for (i, x) in w.iter().enumerate() {
+                let end = starts.get(i % cols + 1).copied().unwrap_or(width as f32 + 0.01);
+                assert!(starts[i % cols] + x <= end, "{width}: {starts:?}");
+            }
+        }
+    }
 }

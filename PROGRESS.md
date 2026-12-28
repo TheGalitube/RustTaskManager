@@ -39,5 +39,6 @@ These need another computer, administrator rights or a decision by the owner:
 - [ ] AMD and Intel GPUs, several GPUs, computers without a GPU
 - [ ] Sleep and hibernation, plugging in devices, several monitors with different scaling
 - [ ] Alerts as real notifications, tray menu clicks, start with Windows
-- [ ] The update check with a real release. Without one it correctly reports that there is none
+- [ ] A complete update from within the installed program. Check, download, checksum and the waiting of
+  the installer (with a harmless copy, without administrator rights) are tested individually
 - [ ] The start menu entry that restores the Windows Task Manager, with the question for administrator rights

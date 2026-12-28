@@ -7,7 +7,7 @@ use crate::core::i18n::{t, tf};
 use crate::core::model::*;
 use crate::platform::windows::disk::volume_space;
 use crate::platform::windows::netif::LinkKind;
-use crate::ui::components::widgets::{combo, copyable, facts, stats, tool, truncated};
+use crate::ui::components::widgets::{combo, copyable, facts, facts_wide, stats, tool, truncated};
 use crate::ui::graphs::{Line, Spec, caption, draw, graph};
 use crate::ui::theme::{Palette, icon, icons};
 use egui::{Align, Align2, Color32, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -400,8 +400,8 @@ fn columns(ui: &mut Ui, cx: &Cx<'_>, left: &Stats<'_>, id: &str, right: &[(&str,
     let w = ui.available_width();
     if w < 520.0 {
         stats(ui, &cx.p, w, left);
-        ui.add_space(6.0);
-        facts(ui, &cx.p, id, right);
+        ui.add_space(8.0);
+        facts_wide(ui, &cx.p, id, right);
         return;
     }
     ui.horizontal_top(|ui| {
@@ -421,7 +421,8 @@ fn cpu(cx: &mut Cx<'_>, ui: &mut Ui, st: &State) {
     let color = cx.p.graph(cx.app.cfg.graph_colors.cpu);
     let per_core = cx.app.cfg.per_core_graphs;
     caption(ui, &cx.p, t("perf.utilization"), "100%", w);
-    let height = graph_height(ui, st, 420.0);
+    // In small windows the facts are below the values instead of next to them.
+    let height = graph_height(ui, st, if ui.available_width() < 520.0 { 480.0 } else { 420.0 });
     let fmt = |v: f32| f.percent(v);
     let value = f.percent(s.cpu.total);
     if per_core && !s.cpu.cores.is_empty() {
