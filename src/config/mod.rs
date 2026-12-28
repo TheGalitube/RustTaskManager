@@ -77,6 +77,10 @@ pub struct TableState {
     /// Explicitly shown/hidden columns; everything else follows the defaults.
     pub visible: BTreeMap<String, bool>,
     pub widths: BTreeMap<String, f32>,
+    /// Room there was when `widths` were chosen.
+    pub base: Option<f32>,
+    /// Column ids from left to right, if the user moved one.
+    pub order: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -336,6 +340,7 @@ impl Config {
         for t in self.tables.values_mut() {
             t.widths.retain(|_, w| w.is_finite());
             t.widths.values_mut().for_each(|w| *w = w.clamp(30.0, 2000.0));
+            t.base = t.base.filter(|b| b.is_finite());
         }
         self.mini.metrics.dedup();
     }

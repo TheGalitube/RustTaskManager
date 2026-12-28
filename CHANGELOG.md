@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Beta versions look like `0.2.0-beta.1`.
 
+## 0.1.0-beta.3 – 28 December 2026
+
+- Columns can be moved: drag a title to another place. The first column stays in front.
+- Dragging a border changes only that column, like everywhere in Windows; the columns behind it move
+  along. In small windows a wider column jumped back at once.
+- Chosen widths and the order are kept. *Reset columns* in the menu of the titles restores the defaults.
+
 ## 0.1.0-beta.2 – 28 December 2026
 
 - Columns adapt to the window. Drag a border and it follows the pointer; double-click it to fit the

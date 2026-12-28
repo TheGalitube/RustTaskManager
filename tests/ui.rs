@@ -74,51 +74,85 @@ fn every_page_renders_in_both_languages_and_themes() {
     }
 }
 
-/// A column border stays under the pointer, in both directions, and the table keeps its width.
+/// Presses at `from`, moves in small steps and releases.
+fn drag(h: &mut Headless, from: egui::Pos2, dx: f32) {
+    let button = |pressed, pos| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.frame(vec![Event::PointerMoved(from)]);
+    h.frame(vec![button(true, from)]);
+    for i in 1..=10 {
+        h.frame(vec![Event::PointerMoved(from + egui::vec2(dx * i as f32 / 10.0, 0.0))]);
+    }
+    capture(h, "dragging");
+    h.frame(vec![button(false, from + egui::vec2(dx, 0.0))]);
+    h.settle();
+}
+
+/// Only the dragged column changes, whether the table fits into the window or not.
 #[test]
 fn column_borders_follow_the_pointer() {
     let _guard = shares_language();
+    // The second size is too narrow for all columns.
+    for size in [[1120, 760], [849, 730], [600, 500]] {
+        let cfg = Config { language: LangChoice::En, ..Default::default() };
+        let mut h = open("columns", cfg, Page::Details, size, 1.0);
+        h.app.toggle_pause();
+        h.settle();
+        let name = h.texts.iter().find(|t| t.0 == "Name").unwrap().1;
+        let (left, y) = (name.min.x - 8.0, name.center().y);
+        h.click(pos2(left + 40.0, y), PointerButton::Secondary, Modifiers::NONE);
+        assert!(h.click_text("Fit all columns to contents"), "no menu entry");
+        h.settle();
+        let order = ["name", "pid", "status", "user", "cpu", "memory", "arch", "description"];
+        let widths = |h: &Headless| order.map(|id| h.app.cfg.tables["details"].widths[id]);
+        for (column, dx) in [(0, 60.0), (1, 45.0), (1, -20.0), (0, -70.0), (2, 25.0), (0, 30.0)] {
+            let before = widths(&h);
+            let x = left + before[..=column].iter().sum::<f32>();
+            drag(&mut h, pos2(x, y), dx);
+            let mut want = before;
+            want[column] = (want[column] + dx).max(40.0);
+            let after = widths(&h);
+            assert!(
+                after.iter().zip(want).all(|(a, w)| (a - w).abs() < 1.0),
+                "{size:?} {column} {dx}: {before:?} -> {after:?}"
+            );
+            // What is drawn matches what is remembered.
+            let pid = h.texts.iter().find(|t| t.0 == "PID").unwrap().1;
+            assert!((pid.max.x + 8.0 - left - after[0] - after[1]).abs() < 2.0, "{size:?} {pid:?} {after:?}");
+        }
+    }
+}
+
+#[test]
+fn columns_can_be_moved() {
+    let _guard = shares_language();
     let cfg = Config { language: LangChoice::En, ..Default::default() };
-    let mut h = open("columns", cfg, Page::Details, [1120, 760], 1.0);
+    let mut h = open("reorder", cfg, Page::Processes, [1100, 730], 1.0);
     h.app.toggle_pause();
     h.settle();
-    let y = 107.0;
-    h.click(pos2(250.0, y), PointerButton::Secondary, Modifiers::NONE);
-    assert!(h.click_text("Fit all columns to contents"), "no menu entry");
-    h.settle();
-    let order = ["name", "pid", "status", "user", "cpu", "memory", "arch", "description"];
-    // Right end of every column; the table starts next to the sidebar.
-    let borders = |h: &Headless| -> Vec<f32> {
-        let widths = &h.app.cfg.tables["details"].widths;
-        assert_eq!(widths.len(), order.len(), "{widths:?}");
-        order
-            .iter()
-            .scan(216.0, |x, id| {
-                *x += widths[*id];
-                Some(*x)
-            })
-            .collect()
-    };
-    for (column, dx) in [(0, 60.0), (3, 45.0), (3, -20.0), (0, -90.0), (5, 25.0)] {
-        let before = borders(&h);
-        let x = before[column];
-        let button = |pressed, x| Event::PointerButton {
-            pos: pos2(x, y),
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
-        h.frame(vec![Event::PointerMoved(pos2(x, y))]);
-        h.frame(vec![button(true, x)]);
-        for i in 1..=10 {
-            h.frame(vec![Event::PointerMoved(pos2(x + dx * i as f32 / 10.0, y))]);
-        }
-        h.frame(vec![button(false, x + dx)]);
-        h.settle();
-        let after = borders(&h);
-        assert!((after[column] - x - dx).abs() < 1.5, "column {column} by {dx}: {before:?} -> {after:?}");
-        assert!((after[7] - before[7]).abs() < 1.0, "{before:?} -> {after:?}");
-    }
+    let at = |h: &Headless, s: &str| h.texts.iter().find(|t| t.0 == s).unwrap_or_else(|| panic!("no {s}")).1.center();
+    let sort = h.app.cfg.tables.get("processes").and_then(|t| t.sort.clone());
+    // Memory in front of CPU.
+    let (cpu, memory) = (at(&h, "CPU"), at(&h, "Memory"));
+    drag(&mut h, memory, cpu.x - memory.x - 40.0);
+    assert!(at(&h, "Memory").x < at(&h, "CPU").x);
+    // To the very end, and nothing gets in front of the name.
+    let status = at(&h, "Status");
+    drag(&mut h, status, 1000.0);
+    assert!(at(&h, "Status").x > at(&h, "GPU engine").x);
+    let cpu = at(&h, "CPU");
+    drag(&mut h, cpu, -1000.0);
+    assert!(at(&h, "Name").x < at(&h, "CPU").x && at(&h, "CPU").x < at(&h, "Memory").x);
+    // Moving is not sorting, and the first column cannot be moved.
+    let name = at(&h, "Name");
+    drag(&mut h, name, 400.0);
+    assert!(at(&h, "Name").x < at(&h, "CPU").x);
+    assert_eq!(h.app.cfg.tables["processes"].sort, sort);
+    capture(&h, "reordered");
 }
 
 /// Transitions end by themselves and lead to the same picture as without them.

@@ -153,24 +153,28 @@ fn fit(natural: &[f32], min: &[f32], grow: &[f32], avail: f32) -> Vec<f32> {
     cut(low).collect()
 }
 
-/// Moves the right border of column `i` by `dx`. The columns next to it give or take the room,
-/// so the border stays under the pointer and the table keeps its width.
-fn move_border(w: &mut [f32], i: usize, dx: f32) {
-    let last = i + 1 >= w.len();
-    if dx < 0.0 {
-        let d = (-dx).min((w[i] - NARROWEST).max(0.0));
-        w[i] -= d;
-        w[if last { 0 } else { i + 1 }] += d;
-        return;
+/// Width the columns share. `base` is the room there was when the user chose the widths: they stay
+/// exactly as chosen then, and only a change of the window moves them.
+fn room(total: f32, base: Option<f32>, avail: f32) -> f32 {
+    match base {
+        None => avail,
+        // Wider than the window on purpose; it scrolls.
+        Some(b) if total > b + 0.5 => total.max(avail),
+        Some(b) if avail >= b => total + avail - b,
+        Some(_) => total.min(avail),
     }
-    let mut left = dx;
-    let others: Vec<usize> = if last { (0..i).rev().collect() } else { (i + 1..w.len()).collect() };
-    for j in others {
-        let d = left.min((w[j] - NARROWEST).max(0.0));
-        w[j] -= d;
-        w[i] += d;
-        left -= d;
+}
+
+/// Remembers the widths of all visible columns.
+fn keep(state: &mut TableState, visible: &[&Column], widths: &[f32]) {
+    for (c, w) in visible.iter().zip(widths) {
+        state.widths.insert(c.id.into(), *w);
     }
+}
+
+/// Position in front of which a column dropped at `x` lands. Never before the first column.
+fn drop_index(xs: &[f32], widths: &[f32], x: f32) -> usize {
+    (1..xs.len()).find(|&i| x < xs[i] + widths[i] / 2.0).unwrap_or(xs.len())
 }
 
 impl TableState {
@@ -196,13 +200,18 @@ impl Table<'_> {
     ) -> TableEvents {
         let mut ev = TableEvents { modifiers: ui.input(|i| i.modifiers), ..Default::default() };
         let p = self.palette;
-        let visible: Vec<&Column> = self
+        let mut visible: Vec<&Column> = self
             .columns
             .iter()
             .filter(|c| {
                 self.state.is_visible(c) && (!self.suppressed.contains(&c.id) || self.state.visible.contains_key(c.id))
             })
             .collect();
+        if !self.state.order.is_empty() {
+            // The first column identifies the row and stays where it is.
+            let place = |c: &Column| self.state.order.iter().position(|o| o == c.id).unwrap_or(usize::MAX);
+            visible[1..].sort_by_key(|c| place(c));
+        }
         let avail = ui.available_width();
         let titles: Vec<f32> = visible
             .iter()
@@ -210,15 +219,14 @@ impl Table<'_> {
                 ui.painter().layout_no_wrap(t(c.title).into(), body(12.0), Color32::WHITE).size().x + 2.0 * PAD + 4.0
             })
             .collect();
-        // `fixed` keeps its width whatever the others need.
-        let layout = |state: &TableState, fixed: Option<usize>| {
+        let layout = |state: &TableState| {
             // Until somebody chooses a width, the title fits in every language.
             let natural: Vec<f32> = visible
                 .iter()
                 .zip(&titles)
                 .map(|(c, title)| state.widths.get(c.id).copied().unwrap_or(c.width.max(*title)))
                 .collect();
-            let mut min: Vec<f32> = visible
+            let min: Vec<f32> = visible
                 .iter()
                 .zip(&natural)
                 .enumerate()
@@ -234,7 +242,7 @@ impl Table<'_> {
                     titles[i].max(least).min(*n)
                 })
                 .collect();
-            let mut grow: Vec<f32> = visible
+            let grow: Vec<f32> = visible
                 .iter()
                 .zip(&natural)
                 .enumerate()
@@ -248,12 +256,9 @@ impl Table<'_> {
                     }
                 })
                 .collect();
-            if let Some(i) = fixed {
-                (min[i], grow[i]) = (natural[i], 0.0);
-            }
-            fit(&natural, &min, &grow, avail)
+            fit(&natural, &min, &grow, room(natural.iter().sum(), state.base, avail))
         };
-        let mut widths = layout(self.state, None);
+        let mut widths = layout(self.state);
         // Requested in the last frame by a double-click on a border or by the menu.
         let fit_id = ui.make_persistent_id((self.id, "fit"));
         if let Some(which) = ui.data_mut(|d| d.remove_temp::<Option<usize>>(fit_id)) {
@@ -264,12 +269,16 @@ impl Table<'_> {
                         need = need.max(content_width(ui, &cell(row, c.id)));
                     }
                 }
-                self.state.widths.insert(c.id.into(), need.clamp(NARROWEST, 600.0).ceil());
+                widths[i] = need.clamp(NARROWEST, 600.0).ceil();
             }
-            widths = layout(self.state, which);
-            for (c, w) in visible.iter().zip(&widths) {
-                self.state.widths.insert(c.id.into(), *w);
+            if which.is_none() {
+                // All at once: they share the window, as long as that leaves them readable.
+                self.state.base = None;
+                keep(self.state, &visible, &widths);
+                widths = layout(self.state);
             }
+            keep(self.state, &visible, &widths);
+            self.state.base = Some(avail);
             ev.layout_changed = true;
         }
         let total: f32 = widths.iter().sum();
@@ -420,13 +429,15 @@ impl Table<'_> {
         };
         let id = ui.make_persistent_id((self.id, "header"));
         let mut sort_by = None;
+        // Column being moved, pointer position, and whether it was dropped.
+        let mut moving: Option<(usize, f32, bool)> = None;
         let mut fit_now: Option<Option<usize>> = None;
         for (i, c) in visible.iter().enumerate() {
             let r = Rect::from_min_size(pos2(rect.min.x + xs[i] - offset, rect.min.y), vec2(widths[i], rect.height()));
             if r.max.x < rect.min.x || r.min.x > rect.max.x {
                 continue;
             }
-            let mut resp = ui.interact(r.intersect(rect), id.with(c.id), Sense::click());
+            let mut resp = ui.interact(r.intersect(rect), id.with(c.id), Sense::click_and_drag());
             if let Some(k) = c.tip {
                 resp = resp.on_hover_text(t(k));
             }
@@ -451,6 +462,12 @@ impl Table<'_> {
             if resp.clicked() {
                 sort_by = Some((c.id, sorted, c.right));
             }
+            if i > 0
+                && (resp.dragged_by(egui::PointerButton::Primary) || resp.drag_stopped_by(egui::PointerButton::Primary))
+                && let Some(pos) = resp.interact_pointer_pos()
+            {
+                moving = Some((i, pos.x, resp.drag_stopped()));
+            }
             resp.context_menu(|ui| {
                 egui::ScrollArea::vertical()
                     .max_height((ui.ctx().content_rect().max.y - rect.max.y - 130.0).max(160.0))
@@ -460,6 +477,8 @@ impl Table<'_> {
                             // The first column identifies the row and cannot be removed.
                             if ui.add_enabled(n > 0, egui::Checkbox::new(&mut on, t(c.title))).changed() {
                                 self.state.visible.insert(c.id.into(), on);
+                                // The others make room for it.
+                                self.state.base = None;
                                 ev.layout_changed = true;
                             }
                         }
@@ -490,17 +509,55 @@ impl Table<'_> {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
                 clip.vline(x - 1.0, rect.y_range(), Stroke::new(2.0, p.accent));
             }
-            if let Some(pos) = g.interact_pointer_pos().filter(|_| g.dragged() && g.drag_delta().x != 0.0) {
+            let start = id.with("grip-start");
+            if g.drag_started() {
+                ui.data_mut(|d| d.insert_temp(start, widths[i]));
+            }
+            if g.dragged()
+                && let (Some(pos), Some(from)) = (g.interact_pointer_pos(), ui.input(|i| i.pointer.press_origin()))
+                && let Some(width) = ui.data(|d| d.get_temp::<f32>(start))
+            {
+                // Like everywhere in Windows: only this column changes, those behind it move along.
                 let mut w = widths.to_vec();
-                move_border(&mut w, i, pos.x - x);
-                // All widths become fixed, otherwise the others would move while dragging.
-                for (c, w) in visible.iter().zip(w) {
-                    self.state.widths.insert(c.id.into(), w);
+                w[i] = (width + pos.x - from.x).max(NARROWEST);
+                if w[i] != widths[i] {
+                    keep(self.state, visible, &w);
+                    self.state.base = Some(rect.width());
+                    ev.layout_changed = true;
+                    ui.ctx().request_repaint();
                 }
-                ev.layout_changed = true;
             }
             if g.double_clicked() {
                 fit_now = Some(Some(i));
+            }
+        }
+        if let Some((i, x, dropped)) = moving {
+            let to = drop_index(xs, widths, x - rect.min.x + offset);
+            // Directly before or after itself nothing changes.
+            let stays = to == i || to == i + 1;
+            if dropped {
+                if !stays {
+                    let mut order: Vec<&str> = visible.iter().map(|c| c.id).collect();
+                    let id = order.remove(i);
+                    order.insert(if to > i { to - 1 } else { to }, id);
+                    // Hidden columns keep their place behind the visible ones.
+                    let hidden: Vec<&str> = self.columns.iter().map(|c| c.id).filter(|c| !order.contains(c)).collect();
+                    self.state.order = order.into_iter().chain(hidden).map(Into::into).collect();
+                    ev.layout_changed = true;
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                if !stays {
+                    let edge = xs.get(to).copied().unwrap_or_else(|| xs[to - 1] + widths[to - 1]);
+                    let edge = (rect.min.x + edge - offset).clamp(rect.min.x + 1.0, rect.max.x - 1.0);
+                    clip.vline(edge, rect.y_range(), Stroke::new(3.0, p.accent));
+                }
+                // The title travels with the pointer.
+                let title = ui.painter().layout_no_wrap(t(visible[i].title).into(), body(12.0), p.text);
+                let r = Rect::from_center_size(pos2(x, rect.max.y - 13.0), title.size() + vec2(2.0 * PAD, 8.0));
+                clip.rect(r, 4, p.control, Stroke::new(1.0, p.accent), egui::StrokeKind::Inside);
+                clip.galley(r.min + vec2(PAD, 4.0), title, p.text);
             }
         }
         if let Some(which) = fit_now {
@@ -632,21 +689,24 @@ mod tests {
     }
 
     #[test]
-    fn dragged_border_keeps_the_total_and_follows_the_pointer() {
-        let start = [200.0, 100.0, 60.0];
-        for (i, dx, want) in [
-            (0, 30.0, [230.0, 70.0, 60.0]),
-            (0, -30.0, [170.0, 130.0, 60.0]),
-            // The next column is used up, so the one behind it gives room as well.
-            (0, 70.0, [270.0, 40.0, 50.0]),
-            (0, 999.0, [280.0, 40.0, 40.0]),
-            (1, -999.0, [200.0, 40.0, 120.0]),
-            (2, -10.0, [210.0, 100.0, 50.0]),
-        ] {
-            let mut w = start;
-            move_border(&mut w, i, dx);
-            assert_eq!(w, want, "{i} {dx}");
-        }
+    fn chosen_widths_only_react_to_the_window() {
+        // Never chosen: always as wide as the window.
+        assert_eq!(room(500.0, None, 700.0), 700.0);
+        // Filled the window: still does after a change.
+        assert_eq!((room(700.0, Some(700.0), 900.0), room(700.0, Some(700.0), 600.0)), (900.0, 600.0));
+        // Wider than the window: scrolls, until the window is wide enough.
+        assert_eq!((room(800.0, Some(700.0), 700.0), room(800.0, Some(700.0), 900.0)), (800.0, 900.0));
+        // Narrower: the gap stays, and is used up first when the window shrinks.
+        assert_eq!((room(500.0, Some(700.0), 700.0), room(500.0, Some(700.0), 800.0)), (500.0, 600.0));
+        assert_eq!((room(500.0, Some(700.0), 550.0), room(500.0, Some(700.0), 450.0)), (500.0, 450.0));
+    }
+
+    #[test]
+    fn columns_drop_at_the_nearest_gap() {
+        let (xs, w) = ([0.0, 200.0, 300.0], [200.0, 100.0, 100.0]);
+        // The first column stays first.
+        assert_eq!([-50.0, 100.0, 240.0].map(|x| drop_index(&xs, &w, x)), [1, 1, 1]);
+        assert_eq!([260.0, 340.0, 360.0, 9999.0].map(|x| drop_index(&xs, &w, x)), [2, 2, 3, 3]);
     }
 
     #[test]
