@@ -1,6 +1,7 @@
 //! Drives the complete interface with live data of the machine the tests run on.
 use rtm::config::{Config, LangChoice, Page, Paths, Theme};
 use rtm::ui::headless::Headless;
+use std::sync::{RwLock, RwLockReadGuard};
 use std::time::Duration;
 
 fn paths(name: &str) -> Paths {
@@ -23,6 +24,13 @@ fn capture(h: &Headless, name: &str) {
     }
 }
 
+/// The language is global, so tests that do not use English must run alone.
+static LANGUAGE: RwLock<()> = RwLock::new(());
+
+fn shares_language() -> RwLockReadGuard<'static, ()> {
+    LANGUAGE.read().unwrap_or_else(|e| e.into_inner())
+}
+
 fn wait_for(h: &mut Headless, ok: impl Fn(&Headless) -> bool) -> bool {
     for _ in 0..400 {
         if ok(h) {
@@ -37,6 +45,7 @@ fn wait_for(h: &mut Headless, ok: impl Fn(&Headless) -> bool) -> bool {
 
 #[test]
 fn every_page_renders_in_both_languages_and_themes() {
+    let _alone = LANGUAGE.write().unwrap_or_else(|e| e.into_inner());
     for (lang, theme, scale, size) in [
         (LangChoice::En, Theme::Dark, 1.0, [1120, 760]),
         (LangChoice::De, Theme::Light, 1.5, [1500, 1100]),
@@ -83,6 +92,7 @@ impl Drop for Child {
 
 #[test]
 fn select_inspect_and_end_a_process() {
+    let _guard = shares_language();
     let mut child = Child::new();
     let pid = child.0.id();
     let mut h = open("end", Config { language: LangChoice::En, ..Default::default() }, Page::Details, [1200, 700], 1.0);
@@ -123,6 +133,7 @@ fn select_inspect_and_end_a_process() {
 
 #[test]
 fn critical_processes_cannot_be_ended() {
+    let _guard = shares_language();
     let mut h =
         open("critical", Config { language: LangChoice::En, ..Default::default() }, Page::Details, [1200, 700], 1.0);
     let csrss = h.app.snap.procs.iter().find(|p| &*p.name == "csrss.exe").map(|p| p.key).unwrap();
@@ -134,6 +145,7 @@ fn critical_processes_cannot_be_ended() {
 
 #[test]
 fn performance_devices_and_compact_view() {
+    let _guard = shares_language();
     use rtm::ui::pages::performance::Device;
     let cfg = Config { language: LangChoice::En, theme: Theme::Dark, ..Default::default() };
     let mut h = open("perf", cfg, Page::Performance, [1200, 820], 1.0);
@@ -172,6 +184,7 @@ fn performance_devices_and_compact_view() {
 
 #[test]
 fn search_sort_tree_and_dialogs() {
+    let _guard = shares_language();
     let mut h =
         open("search", Config { language: LangChoice::En, ..Default::default() }, Page::Processes, [1200, 800], 1.0);
     capture(&h, "search-start");
@@ -206,6 +219,7 @@ fn search_sort_tree_and_dialogs() {
 /// Dragging, scrolling and typing with arbitrary positions must never panic.
 #[test]
 fn random_input_does_not_panic() {
+    let _alone = LANGUAGE.write().unwrap_or_else(|e| e.into_inner());
     let mut h = open(
         "fuzz",
         Config { language: LangChoice::De, confirm: true, ..Default::default() },
@@ -253,6 +267,7 @@ fn random_input_does_not_panic() {
 #[test]
 #[ignore = "takes more than a minute"]
 fn memory_over_many_samples() {
+    let _guard = shares_language();
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     let page = if std::env::var_os("RTM_PAGE").is_some() { Page::Processes } else { Page::Performance };
     let cfg = Config { interval_ms: Some(100), record_history: true, ..Default::default() };

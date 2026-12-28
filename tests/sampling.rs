@@ -209,7 +209,7 @@ fn disk_traffic_per_process() {
     let mut s = Sampler::new(|| {});
     let d = Demand::default();
     if !s.sample(&d).has_disk {
-        println!("skipped: needs administrator rights");
+        println!("skipped: Windows does not report it here (no administrator rights, or Windows Server)");
         return;
     }
     let path = std::env::temp_dir().join(format!("rtm-disk-{}", std::process::id()));
