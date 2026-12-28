@@ -104,6 +104,7 @@ fn main() -> ExitCode {
     if !separate && tray::activate_running_instance() {
         return ExitCode::SUCCESS;
     }
+    process::announce_running();
     let paths = Paths::detect();
     let cfg = config::load(&paths.config());
     match shell::run(cfg, paths, options, started) {

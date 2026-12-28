@@ -471,6 +471,14 @@ pub fn split_command(cmd: &str) -> (String, String) {
     (exe.to_owned(), args.trim().to_owned())
 }
 
+/// Name of the mutex that tells the installer the program is running (`AppMutex`).
+const RUNNING_MUTEX: &str = "RustTaskManager.Running";
+
+/// The mutex exists until the process ends.
+pub fn announce_running() {
+    unsafe { CreateMutexW(std::ptr::null(), 0, wide(RUNNING_MUTEX).as_ptr()) };
+}
+
 /// Of the whole computer. The standard library would only count those this process may use.
 pub fn logical_processors() -> u32 {
     unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1)

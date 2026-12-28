@@ -247,3 +247,23 @@ fn random_input_does_not_panic() {
         h.frame(vec![e]);
     }
 }
+
+/// Prints how the memory develops over many samples; run with `--ignored --nocapture`.
+#[test]
+#[ignore = "takes more than a minute"]
+fn memory_over_many_samples() {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let page = if std::env::var_os("RTM_PAGE").is_some() { Page::Processes } else { Page::Performance };
+    let cfg = Config { interval_ms: Some(100), record_history: true, ..Default::default() };
+    let mut h = open("memory", cfg, page, [1120, 760], 1.0);
+    let start = std::time::Instant::now();
+    for step in 0..9 {
+        while start.elapsed().as_secs() < step * 9 {
+            h.frame(Vec::new());
+            std::thread::sleep(Duration::from_millis(90));
+        }
+        let mut m = PROCESS_MEMORY_COUNTERS::default();
+        unsafe { K32GetProcessMemoryInfo(-1isize as _, &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) };
+        println!("sample {:4}  commit {:6} KB", h.app.snap.seq, m.PagefileUsage >> 10);
+    }
+}

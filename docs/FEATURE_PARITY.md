@@ -1,6 +1,10 @@
 # Compared with the Windows 11 Task Manager
 
-✅ available · ➕ goes beyond Task Manager · ⚠️ limited, see note · ❌ missing
+✅ implemented · ➕ goes beyond Task Manager · ⚠️ limited, see note · ❌ missing
+
+"Implemented" does not mean tested everywhere. Everything that needs administrator rights, controlling
+services and signing out sessions among it, has not been tried yet. See "Not verified" in
+[PROGRESS.md](../PROGRESS.md).
 
 | Area | State | Notes |
 |---|---|---|

@@ -174,3 +174,30 @@ fn total_cpu_matches_system_times() {
         assert!((f64::from(snap.cpu.total) - expected).abs() < 4.0);
     }
 }
+
+/// Each setting is read back from Windows after it was changed on a child process.
+#[test]
+fn process_controls_take_effect() {
+    use process::Priority;
+    let mut c = child(30);
+    let mut s = Sampler::new(|| {});
+    let key = s.sample(&Demand::default()).by_pid(c.id()).unwrap().key;
+    let class = |s: &mut Sampler| s.sample(&Demand::default()).by_pid(key.pid).unwrap().base_priority;
+    process::set_priority(key, Priority::BelowNormal).unwrap();
+    assert_eq!(class(&mut s), 6);
+    process::set_priority(key, Priority::High).unwrap();
+    assert_eq!(class(&mut s), 13);
+    process::set_priority(key, Priority::Normal).unwrap();
+    assert_eq!(class(&mut s), 8);
+    let (before, system) = process::affinity(key).unwrap();
+    assert_eq!(before, system);
+    process::set_affinity(key, 1).unwrap();
+    assert_eq!(process::affinity(key).unwrap(), (1, system));
+    assert_eq!(process::efficiency(key.pid), Some(false));
+    process::set_efficiency(key, true).unwrap();
+    assert_eq!(process::efficiency(key.pid), Some(true));
+    process::set_efficiency(key, false).unwrap();
+    assert_eq!(process::efficiency(key.pid), Some(false));
+    c.kill().unwrap();
+    c.wait().unwrap();
+}

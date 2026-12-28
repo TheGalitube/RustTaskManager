@@ -31,6 +31,9 @@ UninstallDisplayIcon={app}\RustTaskManager.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Held by the running program, also while it waits in the notification area. Setup and the
+; uninstaller ask to exit it first, otherwise the EXE could not be replaced or removed.
+AppMutex=RustTaskManager.Running
 CloseApplications=yes
 RestartApplications=no
 

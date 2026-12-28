@@ -26,7 +26,10 @@ not measured.
 
 ## Against the Windows Task Manager
 
-Same computer, both on the Processes page, one update per second, over 14 seconds each.
+Same computer, one after the other, over 14 seconds each. RustTaskManager showed the Processes page and
+updated once per second. Page and speed of Task Manager were whatever the user had set and were not
+checked. The figures come from an earlier version of `benchmarks/compare-taskmgr.ps1` and a separate
+reading of the same counters, because Task Manager restarts itself with administrator rights.
 
 | | RustTaskManager | Task Manager |
 |---|---|---|
@@ -73,7 +76,11 @@ LONGRUN
 `benchmarks/compare-counters.ps1` against Windows' counters over about the same five seconds:
 committed memory 52,793 / 52,776 MB, paged pool 1,878 / 1,877 MB, non-paged pool 1,866 / 1,866 MB,
 GPU 3D 14.8 / 14.2 %, video decode 4.6 / 4.6 %, video encode 2.9 / 2.9 %. The private working set was
-within 1 MB for 639 of 650 processes. Total CPU is compared with `GetSystemTimes` over exactly the same
+within 1 MB for 639 of 650 processes, the largest difference was 41 MB.
+
+Two values differed clearly in that run: total CPU 29.3 / 18.7 % and writes to disk 1 4.1 / 2.7 MB/s. The two
+programs did not measure exactly the same seconds, and starting them caused load itself. Total CPU is
+therefore compared with `GetSystemTimes` over exactly the same
 interval in `tests/sampling.rs`: 23.03 / 22.95 %, 18.85 / 18.60 %, 20.83 / 20.85 %.
 
 ## Why there is no eframe

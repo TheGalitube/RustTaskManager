@@ -20,6 +20,8 @@ computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). Nothing
   stale process IDs, leaks)
 - The real window: start, minimise and restore, second start, handover from a Task Manager start, mini
   monitor, closing
+- Closing and minimising to the notification area and coming back through a second start
+- Priority, affinity and efficiency mode on a child process, read back from Windows
 - The recovery script, on a copy that uses scratch keys: nothing set, foreign value, our value, our value
   with an earlier one, value of type `REG_EXPAND_SZ`
 - The installer compiles for stable and beta version numbers

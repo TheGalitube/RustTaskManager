@@ -24,7 +24,8 @@ if /i "%~1"=="/check" (
   set "RC=1" & goto :end
 )
 
-"%SystemRoot%\System32\net.exe" session >nul 2>&1
+rem fltmc needs administrator rights and, unlike "net session", no running service.
+"%SystemRoot%\System32\fltmc.exe" >nul 2>&1
 if errorlevel 1 (
   echo Please right-click this file and choose "Run as administrator".
   set "RC=5" & goto :end
