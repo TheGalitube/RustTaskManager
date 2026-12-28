@@ -2,6 +2,23 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Beta versions look like `0.2.0-beta.1`.
 
+## 0.1.0-beta.2 – 28 December 2026
+
+- Columns adapt to the window. Drag a border and it follows the pointer; double-click it to fit the
+  contents. The menu of the column titles can fit all columns.
+- Short transitions for pages, sidebar, switches, menus and buttons. They follow the Windows setting,
+  can be turned off and rest in Gaming Mode.
+- *Open Windows Task Manager* now works while it is replaced: the replacement pauses until its window
+  is there. Before, Windows Task Manager restarted itself and ended up in RustTaskManager again.
+- Fewer reasons for virus scanners to be suspicious: no debugger interface any more, complete version
+  information. The start menu has an entry that restores the Windows Task Manager even if a scanner
+  has removed RustTaskManager. See `docs/ANTIVIRUS.md`.
+- No more warning about the system when ending an ordinary console program
+- Column menu: missing text added, no longer cut off on tall windows
+- Beta versions look for updates in the Beta channel
+
+Not tested yet: opening the Windows Task Manager while it is replaced, on a real system.
+
 ## 0.1.0-beta.1 – 28 December 2026
 
 First public beta, for Windows. Not tested yet: installing and uninstalling, replacing Task Manager

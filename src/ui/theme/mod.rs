@@ -295,11 +295,39 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
         (TextStyle::Heading, bold(16.0)),
     ]
     .into();
-    // Every animation frame would cost a repaint; the native tool barely animates either.
-    style.animation_time = 0.0;
+    // Decided by `set_animations`, a new style must not change it.
+    style.animation_time = ctx.global_style().animation_time;
     style.interaction.selectable_labels = false;
     ctx.set_theme(if p.dark { egui::Theme::Dark } else { egui::Theme::Light });
     ctx.set_global_style(style);
+}
+
+/// Turns all transitions on or off. While nothing moves they cost nothing.
+pub fn set_animations(ctx: &egui::Context, on: bool) {
+    let time = if on { 0.1 } else { 0.0 };
+    if ctx.global_style().animation_time != time {
+        ctx.global_style_mut(|s| s.animation_time = time);
+    }
+}
+
+/// Progress from 0 to 1 since `key` last changed, slowing down towards the end.
+/// Also returns the previous key. The first call counts as finished.
+pub fn transition<K: PartialEq + Copy + Send + Sync + 'static>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    key: K,
+    seconds: f64,
+) -> (f32, K) {
+    let now = ctx.input(|i| i.time);
+    let (current, previous, start) = ctx.data(|d| d.get_temp(id)).unwrap_or((key, key, f64::MIN));
+    let (previous, start) = if current == key { (previous, start) } else { (current, now) };
+    ctx.data_mut(|d| d.insert_temp(id, (key, previous, start)));
+    let x = ((now - start) / seconds).clamp(0.0, 1.0) as f32;
+    if x >= 1.0 || ctx.global_style().animation_time == 0.0 {
+        return (1.0, previous);
+    }
+    ctx.request_repaint();
+    (1.0 - (1.0 - x).powi(3), previous)
 }
 
 #[cfg(test)]

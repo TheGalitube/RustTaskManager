@@ -74,6 +74,7 @@ fn appearance(app: &mut App, ui: &mut Ui) {
     if choose(app, ui, "settings.language", "", |c| &mut c.language, LangChoice::ALL, |v| t(v.key()).into()) {
         app.shell.push(ShellCommand::ApplyWindowOptions);
     }
+    switch(app, ui, "settings.animations", "settings.animations_desc", |c| &mut c.animations);
     let changed = setting(ui, &p, t("settings.accent"), t("settings.accent_desc"), |ui| {
         let mut own = app.cfg.accent.is_some();
         let mut changed = toggle(ui, &p, &mut own);

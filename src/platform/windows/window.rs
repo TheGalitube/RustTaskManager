@@ -85,6 +85,12 @@ pub fn close(hwnd: isize) -> Result<()> {
 }
 
 /// `true` when Windows apps are set to dark mode.
+/// "Animation effects" in the Windows settings.
+pub fn system_animations() -> bool {
+    let mut on = 1i32;
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) == 0 || on != 0 }
+}
+
 pub fn system_dark() -> bool {
     personalize("AppsUseLightTheme") == Some(0)
 }
@@ -144,4 +150,9 @@ pub fn cloak(hwnd: isize, on: bool) {
     unsafe {
         DwmSetWindowAttribute(hwnd as HWND, DWMWA_CLOAK as u32, (&raw const v).cast(), size_of::<i32>() as u32);
     }
+}
+
+/// Whether a top-level window of this class exists.
+pub fn exists(class: &str) -> bool {
+    unsafe { !FindWindowW(wide(class).as_ptr(), std::ptr::null()).is_null() }
 }

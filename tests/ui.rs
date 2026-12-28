@@ -73,6 +73,30 @@ fn every_page_renders_in_both_languages_and_themes() {
     }
 }
 
+/// Transitions end by themselves and lead to the same picture as without them.
+#[test]
+fn animations_finish_and_stop() {
+    let _guard = shares_language();
+    let cfg = Config { language: LangChoice::En, ..Default::default() };
+    let mut h = open("animations", cfg, Page::Settings, [1000, 700], 1.0);
+    h.app.toggle_pause();
+    h.settle();
+    let still = h.pixels().0.to_vec();
+    h.app.animate = true;
+    h.app.go(Page::Services);
+    h.settle();
+    h.app.go(Page::Settings);
+    h.frame(Vec::new());
+    assert!(h.pixels().0 != still, "nothing moves");
+    std::thread::sleep(Duration::from_millis(400));
+    h.settle();
+    std::thread::sleep(Duration::from_millis(400));
+    h.settle();
+    assert!(!h.ctx.has_requested_repaint(), "keeps drawing");
+    let different = h.pixels().0.iter().zip(&still).filter(|(a, b)| a != b).count();
+    assert_eq!(different, 0);
+}
+
 /// A harmless child process that only this test looks at.
 struct Child(std::process::Child);
 impl Child {

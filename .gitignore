@@ -3,3 +3,4 @@
 *.pdb
 *.log
 /portable-data/
+/ui-review*.html

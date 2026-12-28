@@ -184,6 +184,8 @@ pub struct App {
     pub search: String,
     pub focus_search: bool,
     pub paused: bool,
+    /// Windows allows animations; off for tests, which look at single frames.
+    pub animate: bool,
     pub dialogs: Vec<Dialog>,
     pub notice: Option<Notice>,
     pub acts: Vec<Act>,
@@ -233,6 +235,7 @@ impl App {
             search: String::new(),
             focus_search: false,
             paused: false,
+            animate: window::system_animations(),
             dialogs: Vec::new(),
             notice: None,
             acts: Vec::new(),
@@ -413,11 +416,15 @@ impl App {
         self.load_page();
         self.shortcuts(ui);
         let p = self.pal;
+        let animate = self.animate && self.cfg.animations && !self.cfg.gaming;
+        theme::set_animations(ui.ctx(), animate);
         let compact = self.page == Page::Performance && self.performance.compact;
         if !compact {
             let h = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(8, 5));
             egui::Panel::top("top").exact_size(42.0).show_separator_line(false).frame(h).show(ui, |ui| self.top(ui));
-            let w = if self.sidebar_wide(ui) { 200.0 } else { 48.0 };
+            let time = ui.style().animation_time * 1.5;
+            let open = ui.ctx().animate_bool_with_time(egui::Id::unique("sidebar-open"), self.sidebar_wide(ui), time);
+            let w = egui::lerp(48.0..=200.0, open).round();
             let f = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(4, 2));
             egui::Panel::left("nav")
                 .exact_size(w)
@@ -426,18 +433,24 @@ impl App {
                 .frame(f)
                 .show(ui, |ui| self.sidebar(ui));
         }
-        let margin =
+        // A new page fades in while it moves up a little.
+        let (shown, _) = theme::transition(ui.ctx(), egui::Id::unique("page-shown"), self.page, 0.18);
+        let mut margin =
             if compact { egui::Margin::same(6) } else { egui::Margin { left: 16, right: 12, top: 6, bottom: 0 } };
+        margin.top += (14.0 * (1.0 - shown)).round() as i8;
         let frame = egui::Frame::new().fill(p.content).inner_margin(margin);
-        egui::CentralPanel::no_frame().frame(frame).show(ui, |ui| match self.page {
-            Page::Processes => pages::processes::show(self, ui),
-            Page::Performance => pages::performance::show(self, ui),
-            Page::AppHistory => pages::app_history::show(self, ui),
-            Page::Startup => pages::startup::show(self, ui),
-            Page::Users => pages::users::show(self, ui),
-            Page::Details => pages::details::show(self, ui),
-            Page::Services => pages::services::show(self, ui),
-            Page::Settings => pages::settings::show(self, ui),
+        egui::CentralPanel::no_frame().frame(frame).show(ui, |ui| {
+            ui.set_opacity(shown);
+            match self.page {
+                Page::Processes => pages::processes::show(self, ui),
+                Page::Performance => pages::performance::show(self, ui),
+                Page::AppHistory => pages::app_history::show(self, ui),
+                Page::Startup => pages::startup::show(self, ui),
+                Page::Users => pages::users::show(self, ui),
+                Page::Details => pages::details::show(self, ui),
+                Page::Services => pages::services::show(self, ui),
+                Page::Settings => pages::settings::show(self, ui),
+            }
         });
         self.notice_bar(ui);
         crate::ui::dialogs::show(self, ui.ctx());
@@ -496,6 +509,8 @@ impl App {
         let p = self.pal;
         let open = self.sidebar_wide(ui);
         ui.spacing_mut().item_spacing.y = 3.0;
+        let mut entries = Vec::with_capacity(8);
+        let mut selected = 7;
         for (page, glyph) in [
             (Page::Processes, icon::PROCESSES),
             (Page::Performance, icon::PERFORMANCE),
@@ -505,17 +520,24 @@ impl App {
             (Page::Details, icon::DETAILS),
             (Page::Services, icon::SERVICES),
         ] {
-            if widgets::nav(ui, &p, glyph, t(page.key()), self.page == page, open).clicked() {
+            if self.page == page {
+                selected = entries.len();
+            }
+            let r = widgets::nav(ui, &p, glyph, t(page.key()), self.page == page, open);
+            entries.push(r.rect);
+            if r.clicked() {
                 self.go(page);
             }
         }
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.add_space(6.0);
             let r = widgets::nav(ui, &p, icon::SETTINGS, t("page.settings"), self.page == Page::Settings, open);
+            entries.push(r.rect);
             if r.clicked() {
                 self.go(Page::Settings);
             }
         });
+        widgets::nav_bar(ui, &p, selected, &entries);
     }
 
     /// Title row of a page with its commands on the right.

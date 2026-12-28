@@ -1,6 +1,6 @@
 //! Small native-looking controls.
 use crate::core::i18n::t;
-use crate::ui::theme::{Palette, body, bold, icon, icons};
+use crate::ui::theme::{Palette, body, bold, icon, icons, transition};
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 /// Icon + label button of the command bar.
@@ -14,15 +14,31 @@ pub fn tool(ui: &mut Ui, p: &Palette, glyph: &str, text: &str, enabled: bool) ->
     let w = if text.is_empty() { 32.0 } else { g.size().x + 42.0 };
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), sense);
-    if enabled && resp.hovered() {
+    let k = hover(ui, &resp, enabled && resp.hovered());
+    if k > 0.0 {
         let bg = if resp.is_pointer_button_down_on() { p.pressed } else { p.hover };
-        ui.painter().rect_filled(r, 4, bg);
+        ui.painter().rect_filled(r, 4, bg.gamma_multiply(k));
     }
     focus_ring(ui, p, r, &resp);
     let cx = if text.is_empty() { r.center().x } else { r.min.x + 16.0 };
     ui.painter().text(pos2(cx, r.center().y), Align2::CENTER_CENTER, glyph, icons(14.0), color);
     ui.painter().galley(pos2(r.min.x + 30.0, r.center().y - g.size().y / 2.0), g, color);
     resp
+}
+
+/// Strength of a hover background, 0 to 1.
+fn hover(ui: &Ui, resp: &Response, on: bool) -> f32 {
+    ui.ctx().animate_bool_with_time(resp.id, on, ui.style().animation_time)
+}
+
+/// The bar next to the selected entry of the sidebar. It glides to a new entry.
+pub fn nav_bar(ui: &Ui, p: &Palette, selected: usize, entries: &[Rect]) {
+    let (k, before) = transition(ui.ctx(), ui.make_persistent_id("nav-bar"), selected, 0.2);
+    let (Some(to), Some(from)) = (entries.get(selected), entries.get(before)) else { return };
+    let y = egui::lerp(from.center().y..=to.center().y, k);
+    // Stretched on the way, like in Windows 11.
+    let h = 16.0 + 12.0 * (k * std::f32::consts::PI).sin();
+    ui.painter().rect_filled(Rect::from_center_size(pos2(to.min.x + 1.5, y), vec2(3.0, h)), 2, p.accent);
 }
 
 pub fn focus_ring(ui: &Ui, p: &Palette, r: Rect, resp: &Response) {
@@ -34,13 +50,9 @@ pub fn focus_ring(ui: &Ui, p: &Palette, r: Rect, resp: &Response) {
 /// Entry of the navigation sidebar.
 pub fn nav(ui: &mut Ui, p: &Palette, glyph: &str, text: &str, selected: bool, open: bool) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-    let bg = if selected || resp.hovered() { p.hover } else { Color32::TRANSPARENT };
-    ui.painter().rect_filled(r, 4, bg);
+    let k = hover(ui, &resp, selected || resp.hovered());
+    ui.painter().rect_filled(r, 4, p.hover.gamma_multiply(k));
     focus_ring(ui, p, r, &resp);
-    if selected {
-        let bar = Rect::from_center_size(pos2(r.min.x + 1.5, r.center().y), vec2(3.0, 16.0));
-        ui.painter().rect_filled(bar, 2, p.accent);
-    }
     ui.painter().text(pos2(r.min.x + 20.0, r.center().y), Align2::CENTER_CENTER, glyph, icons(16.0), p.text);
     if open {
         ui.painter().text(pos2(r.min.x + 44.0, r.center().y), Align2::LEFT_CENTER, text, body(13.5), p.text);
@@ -58,14 +70,12 @@ pub fn toggle(ui: &mut Ui, p: &Palette, on: &mut bool) -> bool {
         *on = !*on;
     }
     let round = CornerRadius::same(10);
-    let knob_x = if *on { r.max.x - 10.0 } else { r.min.x + 10.0 };
-    if *on {
-        ui.painter().rect_filled(r, round, p.accent);
-        ui.painter().circle_filled(pos2(knob_x, r.center().y), 6.0, p.on_accent);
-    } else {
-        ui.painter().rect(r, round, p.control, Stroke::new(1.0, p.weak), StrokeKind::Inside);
-        ui.painter().circle_filled(pos2(knob_x, r.center().y), 6.0, p.weak);
-    }
+    let k = ui.ctx().animate_bool_with_time(resp.id, *on, ui.style().animation_time * 1.3);
+    let mix = |off: Color32, on: Color32| off.lerp_to_gamma(on, k);
+    let knob = pos2(egui::lerp(r.min.x + 10.0..=r.max.x - 10.0, k), r.center().y);
+    let border = Stroke::new(1.0, mix(p.weak, p.accent));
+    ui.painter().rect(r, round, mix(p.control, p.accent), border, StrokeKind::Inside);
+    ui.painter().circle_filled(knob, 6.0, mix(p.weak, p.on_accent));
     focus_ring(ui, p, r.expand(3.0), &resp);
     changed
 }

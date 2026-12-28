@@ -21,7 +21,8 @@ pub struct Headless {
 
 impl Headless {
     pub fn new(cfg: Config, paths: Paths, page: Page, size: [usize; 2], scale: f32) -> Self {
-        let app = App::new(cfg, paths, Some(page), Arc::new(|| {}));
+        let mut app = App::new(cfg, paths, Some(page), Arc::new(|| {}));
+        app.animate = false;
         let ctx = egui::Context::default();
         ctx.set_fonts(theme::fonts());
         theme::apply(&ctx, &app.pal);

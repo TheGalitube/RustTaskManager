@@ -13,6 +13,10 @@ AppVersion={#Version}
 AppPublisher=TheGalitube
 AppPublisherURL=https://github.com/TheGalitube/RustTaskManager
 VersionInfoVersion={#NumericVersion}
+VersionInfoCompany=TheGalitube
+VersionInfoDescription=RustTaskManager Setup
+VersionInfoProductName=RustTaskManager
+AppSupportURL=https://github.com/TheGalitube/RustTaskManager/issues
 ; Program Files is writable for administrators only. The Task Manager replacement
 ; requires that, because every user's Ctrl+Shift+Esc would start this file.
 DefaultDirName={autopf}\RustTaskManager
@@ -48,7 +52,9 @@ en.Launch=Start RustTaskManager
 de.Launch=RustTaskManager starten
 en.RestoreFailed=The Windows Task Manager could not be restored, so nothing was removed.%n%nRun "Restore-TaskManager.cmd" in the recovery folder as administrator, then uninstall again.
 de.RestoreFailed=Der Windows Task-Manager konnte nicht wiederhergestellt werden. Es wurde nichts entfernt.%n%nFühren Sie "Restore-TaskManager.cmd" im Ordner "recovery" als Administrator aus und deinstallieren Sie danach erneut.
+en.Recover=Restore Windows Task Manager
 en.DeleteSettings=Also delete the settings and the app history of this user?
+de.Recover=Windows-Task-Manager wiederherstellen
 de.DeleteSettings=Auch die Einstellungen und den App-Verlauf dieses Benutzers löschen?
 
 [Tasks]
@@ -62,6 +68,8 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\RustTaskManager"; Filename: "{app}\RustTaskManager.exe"
+; Works without our EXE, for the case that a virus scanner has removed it.
+Name: "{autoprograms}\{cm:Recover}"; Filename: "{app}\recovery\Restore-TaskManager.cmd"
 Name: "{autodesktop}\RustTaskManager"; Filename: "{app}\RustTaskManager.exe"; Tasks: desktopicon
 
 [Run]

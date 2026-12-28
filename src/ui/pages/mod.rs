@@ -230,7 +230,8 @@ pub fn end_request(app: &App, keys: Vec<ProcKey>) -> Act {
     let risky: Vec<&str> = keys
         .iter()
         .filter_map(|k| app.snap.find(*k))
-        .filter(|p| p.category == Category::Windows)
+        // Every console program has a console host; ending it harms nothing else.
+        .filter(|p| p.category == Category::Windows && !p.name.eq_ignore_ascii_case("conhost.exe"))
         .map(Proc::display_name)
         .collect();
     if risky.is_empty() || !app.cfg.confirm {

@@ -1,7 +1,7 @@
 # Progress
 
 State on 28 December 2026: version 0.1.0 is complete in code. All tests pass on the development
-computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). The first beta is 0.1.0-beta.1.
+computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). The current beta is 0.1.0-beta.2.
 
 | Phase | State |
 |---|---|
@@ -30,14 +30,12 @@ computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). The fir
 
 These need another computer, administrator rights or a decision by the owner:
 
-- [ ] Switching the Task Manager replacement on and off for real, with the six ways to open it
-      ([table](docs/COMPATIBILITY.md))
-- [ ] Installing, updating and uninstalling
+- [ ] The six ways to open Task Manager while it is replaced ([table](docs/COMPATIBILITY.md)). Turning the
+      replacement on and off with 0.1.0-beta.1 wrote and removed the registry value as intended.
+- [ ] Updating and uninstalling. Installing 0.1.0-beta.1 worked on Windows 11.
 - [ ] Everything that needs administrator rights: disk and network per process, services, sessions of
       other users, startup impact, `--original`
 - [ ] Windows 10 22H2, and Windows in German
 - [ ] AMD and Intel GPUs, several GPUs, computers without a GPU
 - [ ] Sleep and hibernation, plugging in devices, several monitors with different scaling
 - [ ] Alerts as real notifications, tray menu clicks, start with Windows
-- [ ] The GitHub workflows, which run after the first push
-- [ ] The update check with a real release. Without one it correctly reports that there is none

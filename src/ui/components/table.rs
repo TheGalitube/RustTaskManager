@@ -126,6 +126,43 @@ pub struct Table<'a> {
 
 pub const ROW: f32 = 26.0;
 const PAD: f32 = 8.0;
+/// No column gets narrower than this, not even by hand.
+const NARROWEST: f32 = 40.0;
+/// Half the width of the area that grabs a column border.
+const GRIP: f32 = 6.0;
+
+/// Fits columns into the window: spare room goes to the columns with `grow`, missing room is
+/// taken from all columns by how far they are from their minimum.
+fn fit(natural: &[f32], min: &[f32], grow: &[f32], avail: f32) -> Vec<f32> {
+    let sum: f32 = natural.iter().sum();
+    if sum <= avail {
+        let total: f32 = grow.iter().sum::<f32>().max(1.0);
+        return natural.iter().zip(grow).map(|(n, g)| n + (avail - sum) * g / total).collect();
+    }
+    let slack: f32 = natural.iter().zip(min).map(|(n, m)| (n - m).max(0.0)).sum();
+    let k = if slack > 0.0 { ((sum - avail) / slack).min(1.0) } else { 0.0 };
+    natural.iter().zip(min).map(|(n, m)| n - (n - m).max(0.0) * k).collect()
+}
+
+/// Moves the right border of column `i` by `dx`. The columns next to it give or take the room,
+/// so the border stays under the pointer and the table keeps its width.
+fn move_border(w: &mut [f32], i: usize, dx: f32) {
+    let last = i + 1 >= w.len();
+    if dx < 0.0 {
+        let d = (-dx).min((w[i] - NARROWEST).max(0.0));
+        w[i] -= d;
+        w[if last { 0 } else { i + 1 }] += d;
+        return;
+    }
+    let mut left = dx;
+    let others: Vec<usize> = if last { (0..i).rev().collect() } else { (i + 1..w.len()).collect() };
+    for j in others {
+        let d = left.min((w[j] - NARROWEST).max(0.0));
+        w[j] -= d;
+        w[i] += d;
+        left -= d;
+    }
+}
 
 impl TableState {
     pub fn is_visible(&self, c: &Column) -> bool {
@@ -157,14 +194,74 @@ impl Table<'_> {
                 self.state.is_visible(c) && (!self.suppressed.contains(&c.id) || self.state.visible.contains_key(c.id))
             })
             .collect();
-        let mut widths: Vec<f32> = visible.iter().map(|c| self.state.width(c)).collect();
         let avail = ui.available_width();
-        let sum: f32 = widths.iter().sum();
-        // The first column absorbs spare room, like the name column in Task Manager.
-        if let Some(w) = widths.first_mut()
-            && sum < avail
-        {
-            *w += avail - sum;
+        let titles: Vec<f32> = visible
+            .iter()
+            .map(|c| {
+                ui.painter().layout_no_wrap(t(c.title).into(), body(12.0), Color32::WHITE).size().x + 2.0 * PAD + 4.0
+            })
+            .collect();
+        // `fixed` keeps its width whatever the others need.
+        let layout = |state: &TableState, fixed: Option<usize>| {
+            // Until somebody chooses a width, the title fits in every language.
+            let natural: Vec<f32> = visible
+                .iter()
+                .zip(&titles)
+                .map(|(c, title)| state.widths.get(c.id).copied().unwrap_or(c.width.max(*title)))
+                .collect();
+            let mut min: Vec<f32> = visible
+                .iter()
+                .zip(&natural)
+                .enumerate()
+                .map(|(i, (c, n))| {
+                    // Numbers must stay readable, text can be cut off.
+                    let least = if i == 0 {
+                        150.0
+                    } else if c.right {
+                        c.width * 0.85
+                    } else {
+                        64.0
+                    };
+                    titles[i].max(least).min(*n)
+                })
+                .collect();
+            let mut grow: Vec<f32> = visible
+                .iter()
+                .zip(&natural)
+                .enumerate()
+                .map(|(i, (c, n))| {
+                    if i == 0 {
+                        2.0 * n
+                    } else if c.right {
+                        0.0
+                    } else {
+                        *n
+                    }
+                })
+                .collect();
+            if let Some(i) = fixed {
+                (min[i], grow[i]) = (natural[i], 0.0);
+            }
+            fit(&natural, &min, &grow, avail)
+        };
+        let mut widths = layout(self.state, None);
+        // Requested in the last frame by a double-click on a border or by the menu.
+        let fit_id = ui.make_persistent_id((self.id, "fit"));
+        if let Some(which) = ui.data_mut(|d| d.remove_temp::<Option<usize>>(fit_id)) {
+            for (i, c) in visible.iter().enumerate().filter(|(i, _)| which.is_none_or(|w| w == *i)) {
+                let mut need = titles[i];
+                for row in 0..self.rows.min(500) {
+                    if !style(row).heading {
+                        need = need.max(content_width(ui, &cell(row, c.id)));
+                    }
+                }
+                self.state.widths.insert(c.id.into(), need.clamp(NARROWEST, 600.0).ceil());
+            }
+            widths = layout(self.state, which);
+            for (c, w) in visible.iter().zip(&widths) {
+                self.state.widths.insert(c.id.into(), *w);
+            }
+            ev.layout_changed = true;
         }
         let total: f32 = widths.iter().sum();
         let mut xs = Vec::with_capacity(widths.len());
@@ -310,12 +407,12 @@ impl Table<'_> {
         };
         let id = ui.make_persistent_id((self.id, "header"));
         let mut sort_by = None;
+        let mut fit_now: Option<Option<usize>> = None;
         for (i, c) in visible.iter().enumerate() {
             let r = Rect::from_min_size(pos2(rect.min.x + xs[i] - offset, rect.min.y), vec2(widths[i], rect.height()));
             if r.max.x < rect.min.x || r.min.x > rect.max.x {
                 continue;
             }
-            let grip = Rect::from_x_y_ranges(r.max.x - 4.0..=r.max.x + 4.0, r.y_range()).intersect(rect);
             let mut resp = ui.interact(r.intersect(rect), id.with(c.id), Sense::click());
             if let Some(k) = c.tip {
                 resp = resp.on_hover_text(t(k));
@@ -342,37 +439,61 @@ impl Table<'_> {
                 sort_by = Some((c.id, sorted, c.right));
             }
             resp.context_menu(|ui| {
-                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    for (n, c) in self.columns.iter().enumerate() {
-                        let mut on = self.state.is_visible(c);
-                        // The first column identifies the row and cannot be removed.
-                        if ui.add_enabled(n > 0, egui::Checkbox::new(&mut on, t(c.title))).changed() {
-                            self.state.visible.insert(c.id.into(), on);
-                            ev.layout_changed = true;
+                egui::ScrollArea::vertical()
+                    .max_height((ui.ctx().content_rect().max.y - rect.max.y - 130.0).max(160.0))
+                    .show(ui, |ui| {
+                        for (n, c) in self.columns.iter().enumerate() {
+                            let mut on = self.state.is_visible(c);
+                            // The first column identifies the row and cannot be removed.
+                            if ui.add_enabled(n > 0, egui::Checkbox::new(&mut on, t(c.title))).changed() {
+                                self.state.visible.insert(c.id.into(), on);
+                                ev.layout_changed = true;
+                            }
                         }
-                    }
-                });
+                    });
                 ui.separator();
+                for (label, which) in [("table.fit", Some(i)), ("table.fit_all", None)] {
+                    if ui.button(t(label)).clicked() {
+                        fit_now = Some(which);
+                        ui.close();
+                    }
+                }
                 if ui.button(t("table.reset")).clicked() {
                     *self.state = TableState::default();
                     ev.layout_changed = true;
                     ui.close();
                 }
             });
-            // Added after the title so that the grip wins where both overlap.
+        }
+        // After all titles, so that the grip wins on both sides of a border.
+        for (i, c) in visible.iter().enumerate() {
+            let x = rect.min.x + xs[i] + widths[i] - offset;
+            let grip = Rect::from_x_y_ranges(x - GRIP..=x + GRIP, rect.y_range()).intersect(rect);
+            if !grip.is_positive() {
+                continue;
+            }
             let g = ui.interact(grip, id.with((c.id, "grip")), Sense::click_and_drag());
             if g.hovered() || g.dragged() {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+                clip.vline(x - 1.0, rect.y_range(), Stroke::new(2.0, p.accent));
             }
-            if g.dragged() {
-                let w = (widths[i] + g.drag_delta().x).clamp(40.0, 1600.0);
-                self.state.widths.insert(c.id.into(), w);
+            if let Some(pos) = g.interact_pointer_pos().filter(|_| g.dragged() && g.drag_delta().x != 0.0) {
+                let mut w = widths.to_vec();
+                move_border(&mut w, i, pos.x - x);
+                // All widths become fixed, otherwise the others would move while dragging.
+                for (c, w) in visible.iter().zip(w) {
+                    self.state.widths.insert(c.id.into(), w);
+                }
                 ev.layout_changed = true;
             }
             if g.double_clicked() {
-                self.state.widths.remove(c.id);
-                ev.layout_changed = true;
+                fit_now = Some(Some(i));
             }
+        }
+        if let Some(which) = fit_now {
+            let fit_id = ui.make_persistent_id((self.id, "fit"));
+            ui.data_mut(|d| d.insert_temp::<Option<usize>>(fit_id, which));
+            ui.ctx().request_repaint();
         }
         if let Some((c, sorted, numeric)) = sort_by {
             // Numbers start with the largest value, text with A.
@@ -385,6 +506,14 @@ impl Table<'_> {
 fn text_width(ui: &Ui, s: &str, heading: bool) -> f32 {
     let f = if heading { bold(13.0) } else { body(13.0) };
     ui.painter().layout_no_wrap(s.to_owned(), f, Color32::WHITE).size().x
+}
+
+/// Room a cell needs to show everything it contains, see [`paint_cell`].
+fn content_width(ui: &Ui, c: &Cell) -> f32 {
+    let icon = if matches!(c.icon, CellIcon::None) { 0.0 } else { 23.0 };
+    let extra = if c.expander.is_some() { 18.0 } else { 0.0 } + if c.badge.is_some() { 22.0 } else { 0.0 };
+    let text = c.text.char_indices().nth(400).map_or(&*c.text, |(i, _)| &c.text[..i]);
+    text_width(ui, text, false) + icon + extra + c.indent + 2.0 * PAD + 2.0
 }
 
 /// Paints one cell and returns the area of its disclosure arrow.
@@ -475,6 +604,37 @@ pub fn type_ahead(n: usize, from: Option<usize>, c: char, name: impl Fn(usize) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_follow_the_window() {
+        let (natural, min, grow) = ([300.0, 100.0, 80.0], [150.0, 64.0, 70.0], [2.0, 1.0, 0.0]);
+        assert_eq!(fit(&natural, &min, &grow, 480.0), natural);
+        // Wider: numbers keep their width.
+        assert_eq!(fit(&natural, &min, &grow, 780.0), [500.0, 200.0, 80.0]);
+        // Narrower: still fits, nothing below its minimum.
+        let w = fit(&natural, &min, &grow, 380.0);
+        assert!((w.iter().sum::<f32>() - 380.0).abs() < 0.01 && w.iter().zip(&min).all(|(w, m)| w >= m));
+        // Too narrow for everything: the minimum, and the table scrolls.
+        assert_eq!(fit(&natural, &min, &grow, 100.0), min);
+    }
+
+    #[test]
+    fn dragged_border_keeps_the_total_and_follows_the_pointer() {
+        let start = [200.0, 100.0, 60.0];
+        for (i, dx, want) in [
+            (0, 30.0, [230.0, 70.0, 60.0]),
+            (0, -30.0, [170.0, 130.0, 60.0]),
+            // The next column is used up, so the one behind it gives room as well.
+            (0, 70.0, [270.0, 40.0, 50.0]),
+            (0, 999.0, [280.0, 40.0, 40.0]),
+            (1, -999.0, [200.0, 40.0, 120.0]),
+            (2, -10.0, [210.0, 100.0, 50.0]),
+        ] {
+            let mut w = start;
+            move_border(&mut w, i, dx);
+            assert_eq!(w, want, "{i} {dx}");
+        }
+    }
 
     #[test]
     fn type_ahead_wraps() {

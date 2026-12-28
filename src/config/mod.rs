@@ -252,6 +252,7 @@ pub struct Config {
     pub record_history: bool,
     pub percent_values: bool,
     pub sidebar_open: bool,
+    pub animations: bool,
     pub channel: Channel,
     pub auto_update_check: bool,
     pub alerts: Alerts,
@@ -292,7 +293,9 @@ impl Default for Config {
             record_history: true,
             percent_values: false,
             sidebar_open: true,
-            channel: Channel::Stable,
+            animations: true,
+            // Whoever runs a beta wants to hear about the next one.
+            channel: if crate::integration::updates::VERSION.contains('-') { Channel::Beta } else { Channel::Stable },
             auto_update_check: false,
             alerts: Alerts::default(),
             mini: Mini::default(),

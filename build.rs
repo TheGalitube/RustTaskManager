@@ -29,7 +29,10 @@ fn main() {
     r.set_icon_with_id("assets/icon.ico", "1")
         .set_manifest(MANIFEST)
         .set("ProductName", "RustTaskManager")
-        .set("FileDescription", "RustTaskManager")
+        .set("CompanyName", "TheGalitube")
+        .set("FileDescription", "RustTaskManager – open source task manager")
+        .set("Comments", "https://github.com/TheGalitube/RustTaskManager")
+        .set("InternalName", "RustTaskManager")
         .set("LegalCopyright", "GNU General Public License v3")
         .set("OriginalFilename", "RustTaskManager.exe");
     r.compile().expect("resource compiler");

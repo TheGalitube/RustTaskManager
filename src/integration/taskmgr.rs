@@ -7,8 +7,10 @@
 //! A previous `Debugger` value (another replacement) is saved and restored bit for bit, and
 //! the value is only ever removed while it still points to us.
 use crate::platform::windows::registry::{Hive, Key, Value, delete_key};
-use crate::platform::windows::{Result, WinError, process::split_command, registry::expand_env, shell::quote};
+use crate::platform::windows::{Result, WinError, process::split_command, registry::expand_env, shell, window};
+use shell::quote;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DISABLED_BY_POLICY, ERROR_ALREADY_EXISTS, ERROR_INVALID_NAME};
 
 pub const FLAG: &str = "--taskmgr";
@@ -143,6 +145,52 @@ pub fn redirected_args(args: &[String]) -> Option<&[String]> {
     Some(&args[i + 1..])
 }
 
+/// Runs `f` while `taskmgr.exe` is not redirected, then turns the replacement on again.
+///
+/// If anything stops us in between, Windows keeps its own Task Manager, which is the safe side.
+fn without_redirect<R>(l: &Location, f: impl FnOnce() -> R) -> Result<R> {
+    let saved = match status(l) {
+        Status::On { .. } | Status::Broken { .. } => {
+            let k = Key::open_write(l.hive, &l.ifeo)?;
+            let v = k.get(VALUE)?;
+            k.delete(VALUE)?;
+            v
+        }
+        _ => None,
+    };
+    let r = f();
+    if let Some(v) = saved {
+        let k = Key::create(l.hive, &l.ifeo)?;
+        // Somebody else may have changed it meanwhile; that wins.
+        if k.get(VALUE)?.is_none() {
+            k.set(VALUE, &v)?;
+        }
+    }
+    Ok(r)
+}
+
+/// Opens the Windows Task Manager, even while it is replaced.
+///
+/// It starts itself a second time to gain its rights. That second start must not be redirected
+/// either, so the redirection pauses until its window is there.
+pub fn start_original(l: &Location) -> Result<()> {
+    let path = original_path().to_string_lossy().into_owned();
+    if !matches!(status(l), Status::On { .. } | Status::Broken { .. }) {
+        return shell::open(&path, "");
+    }
+    without_redirect(l, || {
+        shell::open(&path, "")?;
+        let start = Instant::now();
+        // A running one is only brought to the front, so its window alone proves nothing.
+        while start.elapsed() < Duration::from_millis(1500)
+            || (!window::exists("TaskManagerWindow") && start.elapsed() < Duration::from_secs(6))
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    })?
+}
+
 pub fn original_path() -> PathBuf {
     expand_env("%SystemRoot%\\System32\\Taskmgr.exe").into()
 }
@@ -176,6 +224,20 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(self.1.parent().unwrap());
         }
+    }
+
+    #[test]
+    fn original_opens_without_redirect_and_replacement_returns() {
+        let s = Scratch::new("pause");
+        enable(&s.0, &s.1, false).unwrap();
+        let on = status(&s.0);
+        assert_eq!(without_redirect(&s.0, || status(&s.0)), Ok(Status::Off));
+        assert_eq!(status(&s.0), on);
+        // Turned off or taken over meanwhile: stays that way.
+        without_redirect(&s.0, || Key::create(s.0.hive, &s.0.ifeo).unwrap().set(VALUE, &Value::sz("other.exe")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(status(&s.0), Status::Other { command: "other.exe".into() });
     }
 
     #[test]

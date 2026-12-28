@@ -108,9 +108,7 @@ impl Action {
                 taskmgr::enable(&taskmgr::Location::system(), &exe, *replace_other)
             }
             Self::IntegrationOff => taskmgr::disable(&taskmgr::Location::system()),
-            Self::OriginalTaskManager => {
-                process::spawn_bypassing_ifeo(&taskmgr::original_path().to_string_lossy()).map(drop)
-            }
+            Self::OriginalTaskManager => taskmgr::start_original(&taskmgr::Location::system()),
         }
     }
 

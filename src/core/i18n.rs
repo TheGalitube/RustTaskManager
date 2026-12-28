@@ -89,7 +89,18 @@ mod tests {
                     dirs.push(p);
                     continue;
                 }
-                for s in std::fs::read_to_string(&p).unwrap().split('"') {
+                let source = std::fs::read_to_string(&p).unwrap();
+                // Direct lookups also catch groups that do not exist at all.
+                for call in ["t(\"", "tf(\""] {
+                    for (i, _) in source.match_indices(call) {
+                        let key = source[i + call.len()..].split('"').next().unwrap_or_default();
+                        let word = source[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+                        if !word && key.contains('.') && !en.contains_key(key) {
+                            missing.insert(key.to_owned());
+                        }
+                    }
+                }
+                for s in source.split('"') {
                     let shaped = s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._".contains(&b));
                     if let Some((pre, rest)) = s.split_once('.')
                         && shaped

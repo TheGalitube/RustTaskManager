@@ -382,37 +382,6 @@ pub fn spawn(cmdline: &str, dir: Option<&str>) -> Result<u32> {
     }
 }
 
-/// Launches `exe` while bypassing its Image File Execution Options `Debugger` entry.
-///
-/// Windows skips the redirection when the creator debugs the new process, so it is started
-/// under `DEBUG_ONLY_THIS_PROCESS` and detached immediately.
-pub fn spawn_bypassing_ifeo(exe: &str) -> Result<u32> {
-    use windows_sys::Win32::System::Diagnostics::Debug::{DebugActiveProcessStop, DebugSetProcessKillOnExit};
-    let mut cmd = wide(&format!("\"{exe}\""));
-    unsafe {
-        let mut si: STARTUPINFOW = std::mem::zeroed();
-        si.cb = size_of::<STARTUPINFOW>() as u32;
-        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        check(CreateProcessW(
-            wide(exe).as_ptr(),
-            cmd.as_mut_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            0,
-            DEBUG_ONLY_THIS_PROCESS,
-            std::ptr::null(),
-            std::ptr::null(),
-            &si,
-            &mut pi,
-        ))?;
-        DebugSetProcessKillOnExit(0);
-        let r = check(DebugActiveProcessStop(pi.dwProcessId));
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        r.map(|()| pi.dwProcessId)
-    }
-}
-
 /// Writes a full memory dump, like Task Manager's "Create memory dump file".
 pub fn create_dump(key: ProcKey, file: &std::path::Path) -> Result<()> {
     use std::os::windows::io::AsRawHandle;
