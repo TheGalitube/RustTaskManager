@@ -37,4 +37,5 @@ These need another computer, administrator rights or a decision by the owner:
 - [ ] AMD and Intel GPUs, several GPUs, computers without a GPU
 - [ ] Sleep and hibernation, plugging in devices, several monitors with different scaling
 - [ ] Alerts as real notifications, tray menu clicks, start with Windows
-- [ ] The GitHub workflows and the update check, which need the repository to exist
+- [ ] The GitHub workflows, which run after the first push
+- [ ] The update check with a real release. Without one it correctly reports that there is none

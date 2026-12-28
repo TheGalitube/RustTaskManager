@@ -189,7 +189,7 @@ impl Sampler {
             timings[i] = (name, mark.elapsed());
             mark = Instant::now();
         };
-        let mut procs = self.processes.sample(secs, !d.hidden);
+        let mut procs = self.processes.sample(!d.hidden);
         lap(0, "processes");
         let mut gpus = if visible { self.gpu.sample() } else { Vec::new() };
         if visible && d.sensors {

@@ -26,7 +26,7 @@ pub fn cpu_info() -> CpuInfo {
         c.name = k.string("ProcessorNameString").unwrap_or_default().trim().to_owned();
         c.base_mhz = k.dword("~MHz").unwrap_or(0);
     }
-    let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let n = super::process::logical_processors() as usize;
     unsafe {
         let mut p: Vec<PROCESSOR_POWER_INFORMATION> = vec![std::mem::zeroed(); n.max(64)];
         let bytes = (p.len() * size_of::<PROCESSOR_POWER_INFORMATION>()) as u32;

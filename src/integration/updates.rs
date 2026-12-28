@@ -103,4 +103,14 @@ mod tests {
         assert_eq!(pick(b"[]", Channel::Beta, "0.1.0"), Outcome::NoReleases);
         assert!(matches!(pick(b"{", Channel::Beta, "0.1.0"), Outcome::Failed(_)));
     }
+
+    #[test]
+    #[ignore = "needs the internet; run with --ignored"]
+    fn real_repository_answers() {
+        for c in [Channel::Stable, Channel::Beta] {
+            let r = check(c);
+            println!("{c:?}: {r:?}");
+            assert!(!matches!(r, Outcome::Failed(_)));
+        }
+    }
 }

@@ -4,6 +4,7 @@ use crate::platform::windows::nt::{ProcessEnumerator, RawProcess};
 use crate::platform::windows::{process, window, window::AppWindow};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub struct ProcessCollector {
     source: ProcessEnumerator,
@@ -13,6 +14,8 @@ pub struct ProcessCollector {
     unresolved: Arc<Meta>,
     tick: u64,
     processors: f64,
+    /// When the kernel answered the previous query.
+    queried: Option<Instant>,
 }
 
 struct Tracked {
@@ -38,7 +41,8 @@ impl ProcessCollector {
             windows: Vec::new(),
             unresolved: Arc::default(),
             tick: 0,
-            processors: std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64),
+            processors: f64::from(process::logical_processors()),
+            queried: None,
         }
     }
 
@@ -47,8 +51,8 @@ impl ProcessCollector {
         self.source.has_physical_disk()
     }
 
-    /// `secs` is the time since the previous call; 0 suppresses rates.
-    pub fn sample(&mut self, secs: f64, with_windows: bool) -> Vec<Proc> {
+    /// Rates cover the time since the previous call; the first call reports none.
+    pub fn sample(&mut self, with_windows: bool) -> Vec<Proc> {
         self.tick += 1;
         for (k, m) in self.resolver.take() {
             if let Some(t) = self.tracked.get_mut(&k) {
@@ -59,10 +63,16 @@ impl ProcessCollector {
             window::app_windows(&mut self.windows);
         }
         let mut out = Vec::with_capacity(self.tracked.len() + 32);
-        let Self { source, tracked, resolver, windows, unresolved, tick, processors } = self;
+        let Self { source, tracked, resolver, windows, unresolved, tick, processors, queried } = self;
+        // Measured when the kernel has answered: on a busy computer the time until then varies.
+        let mut elapsed = None;
         let (tick, processors) = (*tick, *processors);
         let check_efficiency = with_windows && tick % EFFICIENCY_TICKS == 1;
         let ok = source.for_each(|r, name| {
+            let secs = *elapsed.get_or_insert_with(|| {
+                let now = Instant::now();
+                queried.replace(now).map_or(0.0, |q| (now - q).as_secs_f64())
+            });
             let key = ProcKey { pid: r.pid, create_time: r.create_time };
             let io = r.io_read + r.io_write + r.io_other;
             let disk = r.disk.map(|(a, b)| a + b);
@@ -193,20 +203,20 @@ mod tests {
     #[test]
     fn samples_real_processes() {
         let mut c = ProcessCollector::new(Resolver::new(|| ()));
-        let first = c.sample(0.0, true);
+        let first = c.sample(true);
         assert!(first.iter().all(|p| p.cpu == 0.0));
         let t = std::time::Instant::now();
         // Burn CPU so that this process must show up with a plausible share.
         while t.elapsed().as_millis() < 400 {
             std::hint::black_box(0);
         }
-        let v = c.sample(t.elapsed().as_secs_f64(), true);
+        let v = c.sample(true);
         let me = v.iter().find(|p| p.key.pid == std::process::id()).unwrap();
         let one_core = 100.0 / c.processors as f32;
         assert!(me.cpu > one_core * 0.5, "{} of {one_core}", me.cpu);
         assert!(v.iter().map(|p| p.cpu).sum::<f32>() < 115.0);
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        let v = c.sample(1.5, true);
+        let v = c.sample(true);
         let me = v.iter().find(|p| p.key.pid == std::process::id()).unwrap();
         assert!(me.meta.resolved && me.meta.path.is_some());
     }
