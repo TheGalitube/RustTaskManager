@@ -1,0 +1,54 @@
+# v1.2.3         -> stable release, must be on main
+# v1.2.3-beta.4  -> pre-release,    must be on dev
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check tag, branch and version
+        id: v
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $beta = $version.Contains('-')
+          $branch = if ($beta) { 'dev' } else { 'main' }
+          git merge-base --is-ancestor $env:GITHUB_SHA "origin/$branch"
+          if ($LASTEXITCODE) { throw "Tag $env:GITHUB_REF_NAME must be on branch $branch" }
+          $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($cargo -ne $version) { throw "Cargo.toml says $cargo, the tag says $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "flags=$(if ($beta) { '--prerelease' })" >> $env:GITHUB_OUTPUT
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw 'Inno Setup' } }
+          & $iscc "/DVersion=$env:VERSION" installer\RustTaskManager.iss
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target\installer\*.exe out
+          $zip = "out\RustTaskManager-$env:VERSION-portable-x64.zip"
+          New-Item -ItemType File RustTaskManager.portable | Out-Null
+          Compress-Archive -Path target\release\RustTaskManager.exe, RustTaskManager.portable, LICENSE, README.md, recovery\Restore-TaskManager.cmd, docs\RECOVERY.md -DestinationPath $zip
+          Get-ChildItem out -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content out\SHA256SUMS.txt
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLAGS: ${{ steps.v.outputs.flags }}
+        run: |
+          $extra = @(); if ($env:FLAGS) { $extra += $env:FLAGS }
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem out -File).FullName --verify-tag --title $env:GITHUB_REF_NAME --generate-notes @extra

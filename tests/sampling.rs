@@ -1,0 +1,148 @@
+//! Compares collected values with independent sources and stresses the collectors.
+use rtm::collectors::worker::{Demand, Sampler};
+use rtm::core::model::Snapshot;
+use rtm::platform::windows::process;
+use std::os::windows::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const NO_WINDOW: u32 = 0x0800_0000;
+
+fn child(seconds: u32) -> Child {
+    let mut c = Command::new("ping");
+    c.args(["-n", &(seconds + 1).to_string(), "127.0.0.1"]).stdout(Stdio::null()).creation_flags(NO_WINDOW);
+    c.spawn().unwrap()
+}
+
+fn sleep(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+/// The CPU share of this process must match what the kernel charged it for the same period.
+#[test]
+fn process_cpu_matches_kernel_accounting() {
+    let mut s = Sampler::new(|| {});
+    let d = Demand::default();
+    s.sample(&d);
+    let end = Instant::now() + Duration::from_millis(2500);
+    let burn: Vec<_> = (0..2)
+        .map(|_| {
+            std::thread::spawn(move || {
+                let mut x = 1u64;
+                while Instant::now() < end {
+                    x = std::hint::black_box(x.wrapping_mul(31));
+                }
+            })
+        })
+        .collect();
+    sleep(300);
+    let (t0, c0) = (Instant::now(), process::own_cpu_time());
+    s.sample(&d);
+    sleep(1500);
+    let snap = s.sample(&d);
+    let (wall, cpu) = (t0.elapsed().as_secs_f64(), (process::own_cpu_time() - c0) as f64 / 1e7);
+    let cores = std::thread::available_parallelism().unwrap().get() as f64;
+    let expected = cpu / wall / cores * 100.0;
+    let got = f64::from(snap.by_pid(std::process::id()).unwrap().cpu);
+    assert!((got - expected).abs() < expected * 0.15 + 0.3, "got {got} expected {expected}");
+    burn.into_iter().for_each(|t| t.join().unwrap());
+}
+
+#[test]
+fn memory_matches_windows() {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let block = vec![7u8; 80 << 20];
+    std::hint::black_box(&block);
+    let mut s = Sampler::new(|| {});
+    let snap = s.sample(&Demand::default());
+    let me = snap.by_pid(std::process::id()).unwrap();
+    assert!(me.ws >= 80 << 20 && me.ws_private >= 80 << 20 && me.ws_private <= me.ws);
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut m) };
+    let st = &snap.memory.status;
+    assert_eq!(st.total, m.ullTotalPhys);
+    assert!(st.available.abs_diff(m.ullAvailPhys) < 512 << 20);
+}
+
+fn cpu_is_sane(s: &Snapshot) {
+    assert!((0.0..=100.0).contains(&s.cpu.total));
+    for p in s.procs.iter() {
+        assert!((0.0..=100.0).contains(&p.cpu), "{} {}", p.name, p.cpu);
+    }
+}
+
+/// Processes that start and end between and during samples.
+#[test]
+fn rapid_process_churn() {
+    let mut s = Sampler::new(|| {});
+    let d = Demand::default();
+    s.sample(&d);
+    let mut alive: Vec<Child> = Vec::new();
+    for round in 0..12 {
+        alive.extend((0..5).map(|_| child(30)));
+        let snap = s.sample(&d);
+        cpu_is_sane(&snap);
+        for c in &alive {
+            assert!(snap.by_pid(c.id()).is_some(), "round {round}: new process is missing");
+        }
+        let gone: Vec<Child> = alive.drain(..alive.len() / 2).collect();
+        let ids: Vec<u32> = gone.iter().map(Child::id).collect();
+        for mut c in gone {
+            c.kill().unwrap();
+            c.wait().unwrap();
+        }
+        let snap = s.sample(&d);
+        cpu_is_sane(&snap);
+        // A PID may be reused at once, but then by another process.
+        for id in ids {
+            assert!(snap.by_pid(id).is_none_or(|p| !p.name.eq_ignore_ascii_case("ping.exe")));
+        }
+    }
+    for mut c in alive {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// Actions on a stale key must fail instead of hitting whoever has the PID now.
+#[test]
+fn stale_identity_is_rejected() {
+    let mut c = child(30);
+    let mut s = Sampler::new(|| {});
+    let snap = s.sample(&Demand::default());
+    let key = snap.by_pid(c.id()).unwrap().key;
+    let mut stale = key;
+    stale.create_time -= 1;
+    assert!(process::terminate(stale).is_err());
+    assert!(c.try_wait().unwrap().is_none(), "a stale key ended the process");
+    process::terminate(key).unwrap();
+    c.wait().unwrap();
+    assert!(process::terminate(key).is_err());
+}
+
+/// Hundreds of samples must not leak handles or grow the memory.
+#[test]
+fn sampling_does_not_leak() {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let commit = || unsafe {
+        let mut m = PROCESS_MEMORY_COUNTERS::default();
+        K32GetProcessMemoryInfo(-1isize as _, &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32);
+        m.PagefileUsage
+    };
+    let mut s = Sampler::new(|| {});
+    let d = Demand { sensors: true, gpu_details: true, ..Demand::default() };
+    let warm = Instant::now();
+    while warm.elapsed() < Duration::from_secs(4) {
+        s.sample(&d);
+        sleep(50);
+    }
+    let (h0, m0) = (process::own_handle_count(), commit());
+    for _ in 0..150 {
+        s.sample(&d);
+    }
+    let (h1, m1) = (process::own_handle_count(), commit());
+    println!("handles {h0} -> {h1}, commit {} -> {} KB", m0 >> 10, m1 >> 10);
+    // Other tests run in the same process, hence the tolerance.
+    assert!(h1 < h0 + 60, "handles {h0} -> {h1}");
+    assert!(m1 < m0 + (24 << 20), "commit {m0} -> {m1}");
+}

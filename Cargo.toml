@@ -1,0 +1,105 @@
+[package]
+name = "rust-task-manager"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license-file = "LICENSE"
+description = "A native Windows Task Manager replacement written in Rust"
+repository = "https://github.com/TheGalitube/RustTaskManager"
+
+[lib]
+name = "rtm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "RustTaskManager"
+path = "src/main.rs"
+
+[dependencies]
+egui = { version = "0.38.1", default-features = false }
+egui-winit = { version = "0.38.1", default-features = false, features = ["clipboard"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.101.0"
+features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"]
+
+[dependencies.windows-sys]
+version = "0.101.0"
+features = [
+    "Wdk_System_SystemInformation",
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinHttp",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Performance",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Optimised but quick to link, for local verification runs.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+
+# Keep the edit-test cycle short: no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[lints.clippy]
+# The size of a pixel is clearer as a number than as a type parameter.
+chunks_exact_to_as_chunks = "allow"
+# The target type is stated on the struct field right next to the macro.
+missing_transmute_annotations = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
