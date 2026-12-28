@@ -23,6 +23,10 @@ pub mod icon {
     pub const EFFICIENCY: &str = "\u{EC0A}";
     pub const MORE: &str = "\u{E712}";
     pub const REFRESH: &str = "\u{E72C}";
+    pub const WINDOW_MINIMIZE: &str = "\u{E921}";
+    pub const WINDOW_MAXIMIZE: &str = "\u{E922}";
+    pub const WINDOW_RESTORE: &str = "\u{E923}";
+    pub const WINDOW_CLOSE: &str = "\u{E8BB}";
     pub const UPDATE: &str = "\u{E896}";
     pub const PAUSE: &str = "\u{E769}";
     pub const PLAY: &str = "\u{E768}";

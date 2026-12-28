@@ -403,6 +403,44 @@ fn performance_values_in_small_windows() {
     }
 }
 
+/// Name, search, commands and window buttons share the first row and never overlap.
+#[test]
+fn title_row_has_room_for_everything() {
+    let _guard = shares_language();
+    use rtm::platform::windows::frame::Button;
+    for (i, (size, scale, theme)) in [
+        ([1120, 760], 1.0, Theme::Light),
+        ([955, 730], 1.0, Theme::Dark),
+        ([480, 440], 1.0, Theme::Dark),
+        ([1200, 900], 1.5, Theme::Dark),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cfg = Config { language: LangChoice::En, theme, gaming: i == 2, ..Default::default() };
+        let mut h = open(&format!("title-{i}"), cfg, Page::Processes, size, scale);
+        h.app.title.active = true;
+        h.app.title.hovered = Some((if i == 1 { Button::Close } else { Button::Maximize }, false));
+        h.settle();
+        capture(&h, &format!("title-{i}"));
+        let l = h.app.title.hits(scale);
+        assert_eq!(l.height, (48.0 * scale) as i32);
+        assert_eq!(l.buttons[2][2], size[0] as i32, "close button is not in the corner");
+        let mut areas = l.controls.clone();
+        areas.extend(l.buttons);
+        areas.sort();
+        assert!(areas[0][0] >= 0 && areas.windows(2).all(|a| a[0][2] <= a[1][0]), "{areas:?}");
+    }
+    // The compact graph keeps a row to move and close the window.
+    let cfg = Config { language: LangChoice::En, ..Default::default() };
+    let mut h = open("title-compact", cfg, Page::Performance, [500, 440], 1.0);
+    h.app.performance.compact = true;
+    h.settle();
+    capture(&h, "title-compact");
+    let l = h.app.title.hits(1.0);
+    assert!(l.height == 32 && l.controls.is_empty() && l.buttons[2][2] == 500);
+}
+
 #[test]
 fn updates_are_offered_and_show_their_progress() {
     let _guard = shares_language();

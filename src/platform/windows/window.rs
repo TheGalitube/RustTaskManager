@@ -156,3 +156,12 @@ pub fn cloak(hwnd: isize, on: bool) {
 pub fn exists(class: &str) -> bool {
     unsafe { !FindWindowW(wide(class).as_ptr(), std::ptr::null()).is_null() }
 }
+
+/// Asks Windows itself: winit learns of it only after it has reported the new position.
+pub fn is_maximized(hwnd: isize) -> bool {
+    unsafe { IsZoomed(hwnd as HWND) != 0 }
+}
+
+pub fn is_minimized(hwnd: isize) -> bool {
+    unsafe { IsIconic(hwnd as HWND) != 0 }
+}

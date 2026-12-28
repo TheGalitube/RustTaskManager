@@ -8,6 +8,9 @@ Versions follow [Semantic Versioning](https://semver.org). Beta versions look li
 - Dragging a border changes only that column, like everywhere in Windows; the columns behind it move
   along. In small windows a wider column jumped back at once.
 - Chosen widths and the order are kept. *Reset columns* in the menu of the titles restores the defaults.
+- Title, search and window buttons share one row, like in Windows Task Manager. Snapping, the snap layouts
+  of the maximise button and the system menu stay those of Windows.
+- Fixed: closed while maximised, the program forgot its normal window size.
 - Updates from within the app: *Settings → Updates → Update now* downloads the installer from GitHub,
   compares it with the checksum GitHub states, installs it after the Windows prompt and starts the new
   version. If a check finds a new version, a hint appears above *Settings*. Portable copies still open

@@ -4,7 +4,7 @@ use crate::app::{Act, App, ShellCommand};
 use crate::config::{Config, Page, Paths, WindowState};
 use crate::core::i18n::t;
 use crate::platform::windows::tray::{HiddenWindow, SystemEvent};
-use crate::platform::windows::{gdi, window};
+use crate::platform::windows::{frame::Frame, gdi, window};
 use crate::ui::dialogs::Dialog;
 use crate::ui::{mini, render::Renderer, theme};
 use std::sync::Arc;
@@ -32,6 +32,8 @@ struct View {
     renderer: Renderer,
     repaint_at: Option<Instant>,
     shown: bool,
+    /// Set if the title row is part of the interface.
+    frame: Option<Frame>,
 }
 
 impl View {
@@ -46,7 +48,7 @@ impl View {
             Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
             _ => 0,
         };
-        Self { window, hwnd, ctx, input, renderer: Renderer::default(), repaint_at: None, shown: false }
+        Self { window, hwnd, ctx, input, renderer: Renderer::default(), repaint_at: None, shown: false, frame: None }
     }
 
     fn restyle(&self, p: &theme::Palette) {
@@ -180,19 +182,26 @@ impl Shell {
             .with_title(t("app.name"))
             .with_visible(false)
             .with_window_icon(self.icon.clone())
-            .with_min_inner_size(LogicalSize::new(480.0, 400.0))
+            .with_min_inner_size(LogicalSize::new(480.0, 440.0))
             .with_window_level(level(self.app.cfg.always_on_top))
             .with_inner_size(LogicalSize::new(1120.0, 760.0));
         if let Some(s) = self.placement.filter(|s| reachable(el, s) && s.w > 200 && s.h > 150) {
-            a = a
-                .with_position(PhysicalPosition::new(s.x, s.y))
-                .with_inner_size(PhysicalSize::new(s.w, s.h))
-                .with_maximized(s.maximized);
+            a = a.with_position(PhysicalPosition::new(s.x, s.y)).with_inner_size(PhysicalSize::new(s.w, s.h));
         }
+        let maximized = self.placement.is_some_and(|s| s.maximized);
         match el.create_window(a) {
             Ok(w) => {
-                let v = View::new(w, &self.app.pal);
+                let mut v = View::new(w, &self.app.pal);
                 v.restyle(&self.app.pal);
+                match Frame::install(v.hwnd) {
+                    Ok(f) => v.frame = Some(f),
+                    Err(e) => eprintln!("title row: {e}"),
+                }
+                // Only now, so that the size to restore is that of a window without title bar.
+                if maximized {
+                    window::cloak(v.hwnd, true);
+                    v.window.set_maximized(true);
+                }
                 self.app.hwnd = v.hwnd;
                 self.main = Some(v);
                 self.set_visible(true);
@@ -209,7 +218,13 @@ impl Shell {
     fn paint_main(&mut self) {
         let Some(v) = &mut self.main else { return };
         let app = &mut self.app;
+        app.title.active = v.window.has_focus();
+        app.title.maximized = window::is_maximized(v.hwnd);
+        app.title.hovered = v.frame.as_ref().and_then(Frame::hovered);
         v.paint(app.pal.window, |ui| app.ui(ui));
+        if let Some(f) = &v.frame {
+            f.set_layout(app.title.hits(v.ctx.pixels_per_point()));
+        }
         self.after_frame();
     }
 
@@ -283,7 +298,7 @@ impl Shell {
     fn sync_mini(&mut self, el: &ActiveEventLoop) {
         let open = self.app.cfg.mini.open;
         if !open && let Some(v) = self.mini.take() {
-            self.app.cfg.mini.window = placement_of(&v.window, None);
+            self.app.cfg.mini.window = placement_of(&v, None);
             self.app.touch_config();
         }
         if open && self.mini.is_none() {
@@ -397,17 +412,17 @@ impl Shell {
     fn remember_placement(&mut self) {
         if let Some(v) = &self.main
             && self.visible
-            && v.window.is_minimized() != Some(true)
+            && !window::is_minimized(v.hwnd)
         {
-            self.placement = placement_of(&v.window, self.placement);
+            self.placement = placement_of(v, self.placement);
         }
     }
 }
 
 /// Position and size to restore next time; a maximized window keeps its previous size.
-fn placement_of(w: &Window, old: Option<WindowState>) -> Option<WindowState> {
-    let (p, s) = (w.outer_position().ok()?, w.inner_size());
-    if w.is_maximized() {
+fn placement_of(v: &View, old: Option<WindowState>) -> Option<WindowState> {
+    let (p, s) = (v.window.outer_position().ok()?, v.window.inner_size());
+    if window::is_maximized(v.hwnd) {
         let base = old.unwrap_or(WindowState {
             x: p.x + 60,
             y: p.y + 60,
@@ -523,7 +538,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             WindowEvent::Moved(_) if !is_mini => self.remember_placement(),
             WindowEvent::Moved(_) => {
-                self.app.cfg.mini.window = placement_of(&v.window, None);
+                self.app.cfg.mini.window = placement_of(v, None);
                 self.app.touch_config();
             }
             _ => {}

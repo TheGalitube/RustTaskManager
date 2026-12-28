@@ -11,6 +11,7 @@ use crate::ui::components::{selection::Selection, widgets};
 use crate::ui::dialogs::Dialog;
 use crate::ui::pages;
 use crate::ui::theme::{self, Palette, icon};
+use crate::ui::titlebar;
 use egui::{Align, Color32, Layout, Ui, vec2};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -165,7 +166,7 @@ pub struct Notice {
 }
 
 /// Below this width the navigation shows icons only.
-const NARROW: f32 = 700.0;
+pub const NARROW: f32 = 700.0;
 
 /// State shared by all pages.
 pub struct App {
@@ -181,6 +182,7 @@ pub struct App {
     pub procs: Arc<Vec<Proc>>,
     pub tracker: Tracker,
     pub icons: IconCache,
+    pub title: titlebar::State,
     pub page: Page,
     pub search: String,
     pub focus_search: bool,
@@ -239,6 +241,7 @@ impl App {
             procs: Arc::default(),
             tracker: Tracker::default(),
             icons: IconCache::default(),
+            title: titlebar::State::default(),
             page,
             search: String::new(),
             focus_search: false,
@@ -444,9 +447,13 @@ impl App {
         let animate = self.animate && self.cfg.animations && !self.cfg.gaming;
         theme::set_animations(ui.ctx(), animate);
         let compact = self.page == Page::Performance && self.performance.compact;
+        let height = if compact { titlebar::HEIGHT_COMPACT } else { titlebar::HEIGHT };
+        egui::Panel::top("top")
+            .exact_size(height)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.window))
+            .show(ui, |ui| titlebar::show(self, ui, compact));
         if !compact {
-            let h = egui::Frame::new().fill(p.window).inner_margin(egui::Margin::symmetric(8, 5));
-            egui::Panel::top("top").exact_size(42.0).show_separator_line(false).frame(h).show(ui, |ui| self.top(ui));
             let time = ui.style().animation_time * 1.5;
             let open = ui.ctx().animate_bool_with_time(egui::Id::unique("sidebar-open"), self.sidebar_wide(ui), time);
             let w = egui::lerp(48.0..=200.0, open).round();
@@ -463,7 +470,8 @@ impl App {
         let mut margin =
             if compact { egui::Margin::same(6) } else { egui::Margin { left: 16, right: 12, top: 6, bottom: 0 } };
         margin.top += (14.0 * (1.0 - shown)).round() as i8;
-        let frame = egui::Frame::new().fill(p.content).inner_margin(margin);
+        let corner = egui::CornerRadius { nw: if compact { 0 } else { 8 }, ..Default::default() };
+        let frame = egui::Frame::new().fill(p.content).corner_radius(corner).inner_margin(margin);
         egui::CentralPanel::no_frame().frame(frame).show(ui, |ui| {
             ui.set_opacity(shown);
             match self.page {
@@ -489,45 +497,6 @@ impl App {
         self.cfg.sidebar_open && ui.ctx().content_rect().width() >= NARROW
     }
 
-    fn top(&mut self, ui: &mut Ui) {
-        let p = self.pal;
-        let roomy = ui.ctx().content_rect().width() >= NARROW;
-        ui.horizontal_centered(|ui| {
-            if roomy && widgets::tool(ui, &p, icon::MENU, "", true).on_hover_text(t("nav.toggle")).clicked() {
-                self.cfg.sidebar_open = !self.cfg.sidebar_open;
-                self.touch_config();
-            }
-            let room = ui.available_width();
-            let w = (room * 0.5).clamp(160.0, 460.0);
-            ui.add_space(((room - w) / 2.0 - 20.0).max(0.0));
-            let searchable = self.page != Page::Performance;
-            let hint = t(if self.page == Page::Settings { "search.settings" } else { "search.hint" });
-            if widgets::search(ui, &p, &mut self.search, hint, w, std::mem::take(&mut self.focus_search)) && !searchable
-            {
-                // Typing on a page without a list searches the processes instead.
-                let s = std::mem::take(&mut self.search);
-                self.go(Page::Processes);
-                self.search = s;
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if ui.ctx().content_rect().width() >= 1000.0 { t("mini.toggle") } else { "" };
-                if widgets::tool(ui, &p, icon::MINI, label, true).on_hover_text(t("mini.desc")).clicked() {
-                    self.acts.push(Act::ToggleMini);
-                }
-                let (g, k) = if self.paused { (icon::PLAY, "tool.resume") } else { (icon::PAUSE, "tool.pause") };
-                if widgets::tool(ui, &p, g, "", true).on_hover_text(t(k)).clicked() {
-                    self.toggle_pause();
-                }
-                if self.paused {
-                    ui.colored_label(p.accent, t("tool.paused"));
-                }
-                if self.cfg.gaming {
-                    ui.colored_label(p.accent, t("settings.gaming"));
-                }
-            });
-        });
-    }
-
     pub fn toggle_pause(&mut self) {
         self.paused = !self.paused;
         self.update_demand();
@@ -537,6 +506,15 @@ impl App {
         let p = self.pal;
         let open = self.sidebar_wide(ui);
         ui.spacing_mut().item_spacing.y = 3.0;
+        if ui.ctx().content_rect().width() >= NARROW {
+            ui.horizontal(|ui| {
+                ui.add_space(4.0);
+                if widgets::tool(ui, &p, icon::MENU, "", true).on_hover_text(t("nav.toggle")).clicked() {
+                    self.cfg.sidebar_open = !self.cfg.sidebar_open;
+                    self.touch_config();
+                }
+            });
+        }
         let mut entries = Vec::with_capacity(8);
         let mut selected = 7;
         for (page, glyph) in [

@@ -366,7 +366,7 @@ fn footer(cx: &Cx<'_>, ui: &mut Ui, w: f32) {
 
 /// Height for graphs so that the facts below still fit.
 fn graph_height(ui: &Ui, st: &State, reserve: f32) -> f32 {
-    let room = ui.ctx().content_rect().height() - if st.compact { 60.0 } else { reserve };
+    let room = ui.ctx().content_rect().height() - if st.compact { 92.0 } else { reserve + 6.0 };
     room.clamp(110.0, if st.compact { 4000.0 } else { 560.0 })
 }
 

@@ -8,3 +8,4 @@ pub mod pages;
 pub mod render;
 pub mod shell;
 pub mod theme;
+pub mod titlebar;

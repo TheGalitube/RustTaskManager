@@ -1,5 +1,6 @@
 //! Safe wrappers over the native Windows APIs.
 pub mod disk;
+pub mod frame;
 pub mod gdi;
 pub mod icons;
 pub mod kmt;
