@@ -385,9 +385,8 @@ fn performance_values_in_small_windows() {
     let _guard = shares_language();
     use rtm::ui::pages::performance::Device;
     let cfg = Config { language: LangChoice::En, theme: Theme::Dark, ..Default::default() };
-    for size in [[849, 730], [700, 640]] {
+    for size in [[1040, 730], [980, 730], [955, 730], [849, 730], [700, 640]] {
         let mut h = open("perf-small", cfg.clone(), Page::Performance, size, 1.0);
-        h.wait_samples(6, Duration::from_secs(20));
         let s = h.app.snap.clone();
         let mut all = vec![Device::Cpu, Device::Memory];
         all.extend(s.disks.iter().take(1).map(|d| Device::Disk(d.info.index)));

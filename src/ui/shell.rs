@@ -537,6 +537,12 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.app.poll();
             next = self.app.next_wake();
         }
+        // Commands are otherwise handled after a frame, and a minimised window draws none. The
+        // installer of an update waits for this program to exit.
+        if self.app.shell.iter().any(|c| matches!(c, ShellCommand::Quit)) {
+            el.exit();
+            return;
+        }
         if self.visible
             && let Some(v) = &mut self.main
         {

@@ -191,7 +191,10 @@ fn download(setup: &Setup, progress: &dyn Fn(u32)) -> Result<(PathBuf, std::fs::
     std::fs::create_dir_all(&dir)?;
     // The installer of the previous update; it was still running when we exited.
     for old in std::fs::read_dir(&dir)?.flatten() {
-        let _ = std::fs::remove_file(old.path());
+        let name = old.file_name().to_string_lossy().into_owned();
+        if name.starts_with("RustTaskManager-") && name.ends_with("-setup-x64.exe") {
+            let _ = std::fs::remove_file(old.path());
+        }
     }
     let path = dir.join(&setup.name);
     std::fs::write(&path, &body)?;

@@ -8,6 +8,8 @@ no detection for the 0.1.0-beta.1 program file, so scanners that react judge beh
 - **No signature and few users.** Every new version is an unknown file.
 - **Replacing Task Manager** uses the Windows setting *Image File Execution Options*. Process Explorer
   uses the same one, and so does malware. It is off by default.
+- *Update now* downloads the installer to the temporary folder and starts it. This happens only after your
+  click, and only if the checksum is the one GitHub states.
 - A task manager reads and ends other processes, which scanners watch closely.
 
 RustTaskManager is not packed or obfuscated and does not try to hide from scanners.

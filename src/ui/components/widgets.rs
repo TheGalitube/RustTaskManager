@@ -236,16 +236,18 @@ pub fn stats(ui: &mut Ui, p: &Palette, width: f32, items: &[(&str, String, Optio
     }
 }
 
+/// Room that [`facts`] needs.
+pub fn facts_width(ui: &Ui, p: &Palette, rows: &[(&str, String, Option<&str>)]) -> f32 {
+    let measure = |s: String| ui.painter().layout_no_wrap(s, body(12.5), p.text).size().x;
+    let max = |f: &dyn Fn(&(&str, String, Option<&str>)) -> f32| rows.iter().map(f).fold(0.0, f32::max);
+    max(&|r| measure(format!("{}:", r.0))) + 18.0 + max(&|r| measure(r.1.clone()))
+}
+
 /// [`facts`] in two columns if both fit next to each other.
 pub fn facts_wide(ui: &mut Ui, p: &Palette, id: &str, rows: &[(&str, String, Option<&str>)]) {
-    let measure = |s: &str| ui.painter().layout_no_wrap(s.to_owned(), body(12.5), p.text).size().x;
-    let width = |rows: &[(&str, String, Option<&str>)]| {
-        let max = |f: &dyn Fn(&(&str, String, Option<&str>)) -> f32| rows.iter().map(f).fold(0.0, f32::max);
-        max(&|r| measure(&format!("{}:", r.0))) + 18.0 + max(&|r| measure(&r.1))
-    };
     let (left, right) = rows.split_at(rows.len().div_ceil(2));
     let (half, gap) = (ui.available_width() / 2.0, 28.0);
-    let (l, r) = (width(left), width(right));
+    let (l, r) = (facts_width(ui, p, left), facts_width(ui, p, right));
     if rows.len() < 4 || l + gap + r > ui.available_width() {
         return facts(ui, p, id, rows);
     }

@@ -7,13 +7,13 @@ Versions follow [Semantic Versioning](https://semver.org). Beta versions look li
 - Columns can be moved: drag a title to another place. The first column stays in front.
 - Dragging a border changes only that column, like everywhere in Windows; the columns behind it move
   along. In small windows a wider column jumped back at once.
+- Chosen widths and the order are kept. *Reset columns* in the menu of the titles restores the defaults.
 - Updates from within the app: *Settings → Updates → Update now* downloads the installer from GitHub,
   compares it with the checksum GitHub states, installs it after the Windows prompt and starts the new
   version. If a check finds a new version, a hint appears above *Settings*. Portable copies still open
   the download page.
 - Performance page: in small windows the values are in even columns, and the facts below them use two
   columns if there is room.
-- Chosen widths and the order are kept. *Reset columns* in the menu of the titles restores the defaults.
 
 ## 0.1.0-beta.2 – 28 December 2026
 
