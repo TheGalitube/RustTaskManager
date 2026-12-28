@@ -1,7 +1,7 @@
 # Benchmarks
 
 Measured on 28 December 2026 with version 0.1.0 (release profile). One computer, one run per table
-unless stated. Other programs were running and kept the processor about 28 % busy, so treat small
+unless stated. Other programs were running and kept the processor 28 to 44 % busy, so treat small
 differences as noise. Repeat the measurements with the scripts below.
 
 **Computer:** Ryzen 7 5800X (8 cores, 16 threads), RTX 5070, 64 GB DDR4-3600, Windows 11 Pro build
@@ -13,16 +13,18 @@ CPU values are shares of the whole processor (100 % = all 16 threads).
 
 | Goal | Target | Measured | |
 |---|---|---|---|
-| CPU, window visible | < 0.5 % | 0.15 % | ✅ |
-| CPU, minimised | < 0.1 % | 0.007 % | ✅ |
-| Private memory | < 50 MB | 23 MB | ✅ |
-| First frame drawn | < 200 ms | 107 ms | ✅ |
-| First process list drawn | < 200 ms | 131 ms | ✅ |
+| CPU, window visible | < 0.5 % | 0.10–0.15 % | ✅ |
+| CPU, minimised | < 0.1 % | 0.00–0.01 % | ✅ |
+| Private memory | < 50 MB | 22–23 MB, up to 27 MB over time | ✅ |
+| Process start to visible window | < 200 ms | 168 ms (136–403 ms) | ✅ median, slowest run missed it |
+| First process list drawn | < 200 ms | 137 ms (124–299 ms) | ✅ median, slowest run missed it |
 | Frame with 1000 processes | smooth | 1.5 ms while scrolling | ✅ |
 
-Start-up is the median of ten warm starts (first frame 98–213 ms, list 115–226 ms), counted from the
-beginning of `main`. Loading the program before that is not included. A cold start after booting was
-not measured.
+Start-up values are medians of ten warm starts of the final build. The window was timed from outside with
+`benchmarks/startup.ps1`. The list was timed inside the program (`--measure-startup`), counted from the
+beginning of `main`, so loading the program is not included. The first frame inside took 115 ms. Single
+starts in earlier runs took up to 437 ms until the window was seen. A cold start after booting was not
+measured.
 
 ## Against the Windows Task Manager
 
@@ -69,7 +71,18 @@ had to group and sort new data. The rows are copies of the real processes.
 
 ## Over time
 
-LONGRUN
+`benchmarks/long-run.ps1`, Performance page. The build and the test suites ran at the same time.
+
+| Minute | Private memory | Handles | CPU time |
+|---|---|---|---|
+| 0 | 22.8 MB | 423 | 2.0 s |
+| 2 | 24.2 MB | 421 | 5.4 s |
+| 4 | 26.7 MB | 422 | 8.4 s |
+| 6 | 27.4 MB | 427 | 11.6 s |
+| 8 | 25.7 MB | 425 | 14.6 s |
+
+A test with 280 samples in 75 seconds levelled off: about 27 MB on the Processes page, 29 to 31 MB on
+the Performance page, where the graph history fills up to a fixed limit. Hours of use were not measured.
 
 ## Accuracy
 
@@ -91,7 +104,7 @@ The interface uses egui, but not its usual window layer eframe. An empty window 
 |---|---|---|---|
 | eframe with OpenGL | 1.0–1.5 s | 88 MB | 477 |
 | eframe with wgpu | 5.9 s | 424 MB | 805 |
-| own software renderer (this program with all data) | 0.1 s | 23 MB | 424 |
+| own software renderer (this program with all data) | 0.11 s | 23 MB | 424 |
 
 Loading a graphics driver costs more than drawing this interface on the processor. Our renderer draws
 only when something changed. It does no GPU work of its own; Windows still composes the window.
