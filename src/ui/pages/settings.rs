@@ -60,11 +60,12 @@ pub enum Section {
     Alerts,
     Shortcuts,
     Updates,
+    Experimental,
     About,
 }
 
 impl Section {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Appearance,
         Self::Replacement,
         Self::Monitoring,
@@ -74,6 +75,7 @@ impl Section {
         Self::Alerts,
         Self::Shortcuts,
         Self::Updates,
+        Self::Experimental,
         Self::About,
     ];
 
@@ -88,6 +90,7 @@ impl Section {
             Self::Alerts => t("settings.alerts"),
             Self::Shortcuts => t("settings.shortcuts"),
             Self::Updates => t("settings.updates"),
+            Self::Experimental => t("settings.experimental"),
             Self::About => t("settings.about"),
         }
     }
@@ -103,6 +106,7 @@ impl Section {
             Self::Alerts => alerts(app, ui),
             Self::Shortcuts => shortcuts(app, ui),
             Self::Updates => release_channel(app, ui),
+            Self::Experimental => experimental(app, ui),
             Self::About => about(app, ui),
         }
     }
@@ -504,6 +508,18 @@ fn release_channel(app: &mut App, ui: &mut Ui) {
         }
     });
     switch(app, ui, "update.auto", "update.auto_desc", |c| &mut c.auto_update_check);
+}
+
+fn experimental(app: &mut App, ui: &mut Ui) {
+    let p = app.pal;
+    switch(app, ui, "settings.run_as", "settings.run_as_desc", |c| &mut c.run_as);
+    if app.cfg.run_as {
+        setting(ui, &p, t("run_as.title"), t("settings.run_as_where"), |ui| {
+            if ui.button(t("run_as.open")).clicked() {
+                app.acts.push(Act::RunAsDialog(String::new()));
+            }
+        });
+    }
 }
 
 fn about(app: &mut App, ui: &mut Ui) {

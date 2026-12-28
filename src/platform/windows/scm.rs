@@ -1,7 +1,9 @@
 //! Service Control Manager.
-use super::{AlignedBuf, Result, WinError, check, from_pwstr, wide};
+use super::{AlignedBuf, Handle, Result, WinError, check, from_pwstr, wide};
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, WAIT_TIMEOUT};
+use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Services::*;
+use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
 
 struct Sc(SC_HANDLE);
 impl Drop for Sc {
@@ -272,6 +274,83 @@ pub fn restart(name: &str) -> Result<()> {
     start(name)?;
     // `EnumDependentServices` returns them in stop order, so start them in reverse.
     deps.iter().rev().try_for_each(|d| start(d))
+}
+
+/// Sets up a service that runs `command` once as the system, and returns its exit code.
+///
+/// `with` gets the process of the service as soon as it runs. The service is marked for deletion
+/// right after its start; Windows removes it when it stops.
+pub fn run_once(name: &str, display: &str, command: &str, with: impl FnOnce(&Handle) -> Result<()>) -> Result<u32> {
+    let m = Sc::manager(SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?;
+    unsafe {
+        let s = Sc::new(CreateServiceW(
+            m.0,
+            wide(name).as_ptr(),
+            wide(display).as_ptr(),
+            SERVICE_START | SERVICE_QUERY_STATUS | DELETE,
+            SERVICE_WIN32_OWN_PROCESS,
+            SERVICE_DEMAND_START,
+            SERVICE_ERROR_IGNORE,
+            wide(command).as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+        ))?;
+        let started = check(StartServiceW(s.0, 0, std::ptr::null()));
+        check(DeleteService(s.0))?;
+        started?;
+        let status = || -> Result<SERVICE_STATUS_PROCESS> {
+            let mut st: SERVICE_STATUS_PROCESS = std::mem::zeroed();
+            let mut n = 0;
+            let size = size_of::<SERVICE_STATUS_PROCESS>() as u32;
+            check(QueryServiceStatusEx(s.0, SC_STATUS_PROCESS_INFO, (&raw mut st).cast(), size, &mut n))?;
+            Ok(st)
+        };
+        let pid = status()?.dwProcessId;
+        let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+        let sent = Handle::new(OpenProcess(access, 0, pid)).and_then(|p| with(&p));
+        for _ in 0..600 {
+            let st = status()?;
+            if st.dwCurrentState == SERVICE_STOPPED {
+                // Its own reason says more than a broken connection.
+                return if st.dwWin32ExitCode == 0 { sent.map(|()| 0) } else { Ok(st.dwWin32ExitCode) };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Err(WinError(WAIT_TIMEOUT))
+    }
+}
+
+type Job = Box<dyn FnOnce() -> u32 + Send>;
+static JOB: std::sync::Mutex<Option<Job>> = std::sync::Mutex::new(None);
+
+/// The other side of [`run_once`]: does `job` as a service and reports its result as exit code.
+pub fn serve_once(job: impl FnOnce() -> u32 + Send + 'static) -> Result<()> {
+    unsafe extern "system" fn control(_: u32) {}
+    unsafe extern "system" fn main(_: u32, _: *mut windows_sys::core::PWSTR) {
+        unsafe {
+            let h = RegisterServiceCtrlHandlerW(wide("").as_ptr(), Some(control));
+            let report = |state, code| {
+                let mut st: SERVICE_STATUS = std::mem::zeroed();
+                st.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+                st.dwCurrentState = state;
+                st.dwWin32ExitCode = code;
+                SetServiceStatus(h, &st);
+            };
+            report(SERVICE_RUNNING, 0);
+            let job = JOB.lock().unwrap_or_else(|e| e.into_inner()).take();
+            report(SERVICE_STOPPED, job.map_or(1, |j| j()));
+        }
+    }
+    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(job));
+    let mut name = wide("");
+    let table = [
+        SERVICE_TABLE_ENTRYW { lpServiceName: name.as_mut_ptr(), lpServiceProc: Some(main) },
+        SERVICE_TABLE_ENTRYW { lpServiceName: std::ptr::null_mut(), lpServiceProc: None },
+    ];
+    check(unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) })
 }
 
 #[cfg(test)]

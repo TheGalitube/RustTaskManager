@@ -5,8 +5,8 @@ use crate::core::i18n::{t, tf};
 use crate::core::model::*;
 use crate::platform::windows::wait_chain::Chain;
 use crate::ui::components::widgets::{facts, primary_button};
-use crate::ui::pages;
 use crate::ui::theme::bold;
+use crate::ui::{pages, run_as};
 use egui::{Align, Id, Layout, Modal, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 pub enum Dialog {
@@ -26,6 +26,7 @@ pub enum Dialog {
         admin: bool,
         focus: bool,
     },
+    RunAs(Box<run_as::Form>),
     Affinity {
         key: ProcKey,
         name: String,
@@ -58,23 +59,29 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             close_top = r.inner || r.should_close();
         }
     }
-    if close_top && let Some(Dialog::Welcome { .. }) = dialogs.pop() {
-        // Asked once, whatever the answer was.
-        app.cfg.first_start = false;
-        app.touch_config();
+    if close_top {
+        match dialogs.pop() {
+            // Asked once, whatever the answer was.
+            Some(Dialog::Welcome { .. }) => {
+                app.cfg.first_start = false;
+                app.touch_config();
+            }
+            Some(Dialog::RunAs(_)) => run_as::forget(ctx),
+            _ => {}
+        }
     }
     // Actions run after this may open further dialogs.
     dialogs.append(&mut app.dialogs);
     app.dialogs = dialogs;
 }
 
-fn heading(ui: &mut Ui, text: &str) {
+pub fn heading(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(bold(16.0)));
     ui.add_space(6.0);
 }
 
 /// Right-aligned buttons; returns `(confirmed, cancelled)`.
-fn buttons(app: &App, ui: &mut Ui, yes: Option<&str>, no: &str) -> (bool, bool) {
+pub fn buttons(app: &App, ui: &mut Ui, yes: Option<&str>, no: &str) -> (bool, bool) {
     ui.add_space(12.0);
     let mut out = (false, false);
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -145,6 +152,10 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             ui.add_space(4.0);
             ui.checkbox(admin, t("run.admin"));
+            if app.cfg.run_as && ui.link(t("run_as.other")).clicked() {
+                app.acts.push(Act::RunAsDialog(command.trim().to_owned()));
+                return true;
+            }
             let (y, n) = buttons(app, ui, Some(t("common.ok")), t("common.cancel"));
             let go = y && !command.trim().is_empty();
             if go {
@@ -152,6 +163,7 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             go || n
         }
+        Dialog::RunAs(form) => run_as::show(app, ui, form),
         Dialog::Affinity { key, name, mask, system } => {
             ui.set_width(420.0);
             heading(ui, t("affinity.title"));

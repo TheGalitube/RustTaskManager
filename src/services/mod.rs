@@ -1,7 +1,7 @@
 //! Runs slow or blocking operations on short-lived threads and hands results to the UI.
 //! There is no Windows service here; see `platform::windows::scm` for the SCM.
 use crate::integration::{elevated::Action, startup, updates};
-use crate::platform::windows::{Result, scm, wait_chain, wts};
+use crate::platform::windows::{Result, scm, shell, wait_chain, wts};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,8 @@ pub enum Done {
         result: Result<()>,
         success: Option<String>,
     },
+    /// The file chosen in a dialog of Windows.
+    Picked(String),
     Update(updates::Outcome),
     Installer(std::result::Result<(), updates::InstallError>),
     WaitChain {
@@ -54,6 +56,18 @@ impl Jobs {
         if r.is_err() {
             self.running.fetch_sub(1, Relaxed);
         }
+    }
+
+    /// Lets the user choose a program. Cancelling reports nothing.
+    pub fn pick_program(&self, owner: isize, filter: String) {
+        let (tx, notify) = (self.tx.clone(), self.notify.clone());
+        // Extensions of Explorer run in here and need a normal stack.
+        let _ = std::thread::Builder::new().name("pick".into()).stack_size(4 << 20).spawn(move || {
+            if let Some(file) = shell::pick_file(owner, &filter) {
+                let _ = tx.send(Done::Picked(file));
+                notify();
+            }
+        });
     }
 
     pub fn poll(&self) -> Option<Done> {

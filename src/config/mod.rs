@@ -252,6 +252,8 @@ pub struct Config {
     pub animations: bool,
     pub channel: Channel,
     pub auto_update_check: bool,
+    /// Experimental: offer to run programs as another user.
+    pub run_as: bool,
     pub alerts: Alerts,
     pub mini: Mini,
     pub graph_colors: GraphColors,
@@ -298,6 +300,7 @@ impl Default for Config {
             // Whoever runs a beta wants to hear about the next one.
             channel: if crate::integration::updates::VERSION.contains('-') { Channel::Beta } else { Channel::Stable },
             auto_update_check: false,
+            run_as: false,
             alerts: Alerts::default(),
             mini: Mini::default(),
             graph_colors: GraphColors::default(),

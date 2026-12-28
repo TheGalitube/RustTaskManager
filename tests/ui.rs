@@ -574,3 +574,53 @@ fn memory_over_many_samples() {
         println!("sample {:4}  commit {:6} KB", h.app.snap.seq, m.PagefileUsage >> 10);
     }
 }
+
+/// The dialog is hidden until it is switched on, and offers what the chosen account can do.
+#[test]
+fn run_as_another_user() {
+    use rtm::platform::windows::logon::LogonType;
+    use rtm::ui::dialogs::Dialog;
+    use rtm::ui::pages::settings::Section;
+    let _alone = LANGUAGE.write().unwrap_or_else(|e| e.into_inner());
+    for (lang, other, title, name) in [
+        (LangChoice::En, "Run as another user…", "Run as another user", "en"),
+        (LangChoice::De, "Als anderer Benutzer ausführen…", "Als anderer Benutzer ausführen", "de"),
+    ] {
+        let cfg = Config { language: lang, ..Default::default() };
+        let mut h = open(&format!("run-as-{name}"), cfg, Page::Settings, [1000, 700], 1.0);
+        h.app.settings_section = Section::Experimental;
+        h.app.acts.push(rtm::app::Act::RunDialog);
+        h.settle();
+        assert!(!h.contains(other));
+        h.app.dialogs.clear();
+        h.app.cfg.run_as = true;
+        h.settle();
+        capture(&h, &format!("run-as-setting-{name}"));
+        h.app.acts.push(rtm::app::Act::RunDialog);
+        h.settle();
+        assert!(h.click_text(other));
+        h.settle();
+        assert_eq!(h.app.dialogs.len(), 1);
+        assert!(h.contains(title) && h.contains("WinSta0\\Default"));
+        capture(&h, &format!("run-as-empty-{name}"));
+        for (user, kind) in [("SYSTEM", LogonType::Interactive), ("PC\\Max", LogonType::NewCredentials)] {
+            let Some(Dialog::RunAs(f)) = h.app.dialogs.last_mut() else { panic!("dialog is gone") };
+            f.command = "cmd.exe".into();
+            f.user = user.into();
+            f.kind = kind;
+            f.password.edit().push_str("geheim");
+            h.settle();
+            assert!(!h.contains("geheim"));
+            capture(&h, &format!("run-as-{}-{name}", if user == "SYSTEM" { "system" } else { "network" }));
+        }
+    }
+    // Everything stays reachable in a small window.
+    let cfg = Config { language: LangChoice::De, run_as: true, ..Default::default() };
+    let mut h = open("run-as-small", cfg, Page::Processes, [480, 360], 1.0);
+    h.app.acts.push(rtm::app::Act::RunAsDialog("notepad.exe".into()));
+    h.settle();
+    capture(&h, "run-as-small");
+    assert!(h.click_text("Abbrechen"));
+    h.settle();
+    assert!(h.app.dialogs.is_empty());
+}

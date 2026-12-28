@@ -1,7 +1,7 @@
 //! Command line handling and start-up.
 #![windows_subsystem = "windows"]
 use rtm::config::{self, Page, Paths};
-use rtm::integration::{elevated, taskmgr, updates};
+use rtm::integration::{elevated, run_as, taskmgr, updates};
 use rtm::platform::windows::{process, shell as launch, tray};
 use rtm::ui::shell::{self, Options};
 use std::process::ExitCode;
@@ -94,6 +94,11 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|a| a == launch::OPEN_FLAG) {
         std::process::exit(launch::open_main(&args[1..]) as i32);
+    }
+    match args.first().map(String::as_str) {
+        Some(run_as::HELPER) => std::process::exit(run_as::helper_main(&args[1..]) as i32),
+        Some(run_as::SERVICE) => std::process::exit(run_as::service_main(&args[1..]) as i32),
+        _ => {}
     }
     // Everything after our own flag comes from Windows and is not meant for us.
     let redirected = taskmgr::redirected_args(&args).is_some();

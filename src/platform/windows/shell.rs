@@ -1,10 +1,11 @@
 //! Shell integration: UAC launches, Explorer, properties, tray-independent helpers.
-use super::{Handle, Result, WinError, check, process, wide};
+use super::{Handle, Result, WinError, check, from_wide, process, wide};
 use windows_sys::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -59,7 +60,7 @@ pub fn open_main(args: &[String]) -> u32 {
 }
 
 /// Waits for a process and returns its exit code.
-fn wait_code(h: &Handle, ms: u32) -> Result<u32> {
+pub fn wait_code(h: &Handle, ms: u32) -> Result<u32> {
     let mut code = 0;
     unsafe {
         if WaitForSingleObject(h.raw(), ms) != WAIT_OBJECT_0 {
@@ -82,9 +83,30 @@ pub fn open_as_admin(file: &str, args: &str) -> Result<()> {
 
 /// Runs this executable elevated, waits, and returns its exit code.
 pub fn run_self_elevated(args: &str) -> Result<u32> {
+    wait_code(&start_self_elevated(args)?, 60_000)
+}
+
+/// Like [`run_self_elevated`], without waiting.
+pub fn start_self_elevated(args: &str) -> Result<Handle> {
     let exe = std::env::current_exe().map_err(|_| WinError(ERROR_FILE_NOT_FOUND))?;
-    let h = execute(Some("runas"), &exe.to_string_lossy(), args, None, 0)?.ok_or_else(WinError::last)?;
-    wait_code(&h, 60_000)
+    execute(Some("runas"), &exe.to_string_lossy(), args, None, 0)?.ok_or_else(WinError::last)
+}
+
+/// The "Open" dialog of Windows; blocks until it is closed. `filter` names the kind of file.
+pub fn pick_file(owner: isize, filter: &str) -> Option<String> {
+    let filter: Vec<u16> = format!("{filter}\0*.exe;*.com;*.bat;*.cmd\0*.*\0*.*\0\0").encode_utf16().collect();
+    let mut file = vec![0u16; 32_768];
+    unsafe {
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut o: OPENFILENAMEW = std::mem::zeroed();
+        o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+        o.hwndOwner = owner as HWND;
+        o.lpstrFilter = filter.as_ptr();
+        o.lpstrFile = file.as_mut_ptr();
+        o.nMaxFile = file.len() as u32;
+        o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
+        (GetOpenFileNameW(&mut o) != 0).then(|| from_wide(&file))
+    }
 }
 
 /// Opens Explorer with `path` selected.

@@ -6,6 +6,7 @@ pub mod headless;
 pub mod mini;
 pub mod pages;
 pub mod render;
+pub mod run_as;
 pub mod shell;
 pub mod theme;
 pub mod titlebar;

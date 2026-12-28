@@ -3,7 +3,7 @@ use crate::collectors::worker::{Demand, Shared, Worker};
 use crate::config::{self, Config, Page, Paths};
 use crate::core::{export, format::Fmt, i18n, i18n::t, i18n::tf, model::*};
 use crate::history::AppHistory;
-use crate::integration::{autostart, elevated::Action, startup, taskmgr, updates};
+use crate::integration::{autostart, elevated::Action, run_as, startup, taskmgr, updates};
 use crate::platform::windows::process::{self, Priority};
 use crate::platform::windows::{WinError, icons::IconPixels, scm, shell, window, wts};
 use crate::services::{Done, Jobs};
@@ -41,6 +41,9 @@ pub enum Act {
     Favorite(String),
     RunDialog,
     RunTask { command: String, admin: bool },
+    RunAsDialog(String),
+    RunAs(Box<run_as::Input>),
+    BrowseProgram,
     Service(Action, String),
     Startup { id: String, name: String, enable: bool },
     Session(Action, String),
@@ -190,6 +193,9 @@ pub struct App {
     /// Windows allows animations; off for tests, which look at single frames.
     pub animate: bool,
     pub dialogs: Vec<Dialog>,
+    /// Newest first. Only kept while the program runs: commands may contain secrets.
+    pub recent_commands: Vec<String>,
+    pub run_as_last: Option<crate::ui::run_as::Last>,
     pub notice: Option<Notice>,
     pub acts: Vec<Act>,
     pub shell: Vec<ShellCommand>,
@@ -248,6 +254,8 @@ impl App {
             paused: false,
             animate: window::system_animations(),
             dialogs: Vec::new(),
+            recent_commands: Vec::new(),
+            run_as_last: None,
             notice: None,
             acts: Vec::new(),
             shell: Vec::new(),
@@ -292,6 +300,12 @@ impl App {
     pub fn refresh_integration(&mut self) {
         self.integration = taskmgr::status(&taskmgr::Location::system());
         self.autostart = autostart::is_enabled();
+    }
+
+    fn remember_command(&mut self, command: &str) {
+        self.recent_commands.retain(|c| c != command);
+        self.recent_commands.insert(0, command.to_owned());
+        self.recent_commands.truncate(10);
     }
 
     /// Settings are written shortly after the last change, not on every slider step.
@@ -381,6 +395,13 @@ impl App {
                 self.refresh_integration();
                 self.loaded_at = None;
                 self.error(tf("msg.action_failed", &[&label, &explain(e)]));
+            }
+            Done::Picked(file) => {
+                for d in &mut self.dialogs {
+                    if let Dialog::RunAs(f) = d {
+                        f.command = if file.contains(' ') { format!("\"{file}\"") } else { file.clone() };
+                    }
+                }
             }
             Done::Update(o) => {
                 self.checking_update = false;
@@ -715,7 +736,22 @@ impl App {
                     self.dialogs.push(Dialog::Run { command: String::new(), admin: false, focus: true });
                 }
             }
+            Act::RunAsDialog(command) => {
+                if !self.dialogs.iter().any(|d| matches!(d, Dialog::RunAs(_))) {
+                    let form = crate::ui::run_as::Form::new(self, command);
+                    self.dialogs.push(Dialog::RunAs(Box::new(form)));
+                }
+            }
+            Act::RunAs(input) => {
+                self.remember_command(&input.command);
+                // Arguments may contain secrets, so messages only name the program.
+                let program = process::split_command(&input.command).0;
+                let done = tf("run_as.started", &[&program, &input.account.name()]);
+                self.jobs.run(program, Some(done), move || run_as::run(*input));
+            }
+            Act::BrowseProgram => self.jobs.pick_program(self.hwnd, t("run_as.filter").into()),
             Act::RunTask { command, admin } => {
+                self.remember_command(&command);
                 let c = crate::platform::windows::registry::expand_env(command.trim());
                 self.jobs.run(command, None, move || {
                     let (exe, args) = process::split_command(&c);
@@ -865,6 +901,7 @@ impl App {
 pub fn explain(e: WinError) -> String {
     match e {
         WinError(1260) => t("err.protected").into(),
+        WinError(1321) => t("err.not_admin").into(),
         WinError(1168) => t("err.gone").into(),
         WinError(183) => t("err.other_replacement").into(),
         e => e.to_string(),
