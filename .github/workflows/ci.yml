@@ -28,6 +28,12 @@ jobs:
       - run: cargo test --locked --no-fail-fast
         env:
           RTM_CAPTURE: ${{ runner.temp }}
+      # Live measurements depend on timing, so repeat them to find rare failures.
+      - name: Repeat the live measurements
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          foreach ($i in 1..8) { cargo test --locked --test sampling -- --nocapture; if ($LASTEXITCODE) { throw "Run $i failed" } }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

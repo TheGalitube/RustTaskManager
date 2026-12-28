@@ -86,16 +86,20 @@ fn rapid_process_churn() {
             assert!(snap.by_pid(c.id()).is_some(), "round {round}: new process is missing");
         }
         let gone: Vec<Child> = alive.drain(..alive.len() / 2).collect();
-        let ids: Vec<u32> = gone.iter().map(Child::id).collect();
+        let keys: Vec<_> = gone.iter().map(|c| snap.by_pid(c.id()).unwrap().key).collect();
         for mut c in gone {
             c.kill().unwrap();
             c.wait().unwrap();
         }
         let snap = s.sample(&d);
         cpu_is_sane(&snap);
-        // A PID may be reused at once, but then by another process.
-        for id in ids {
-            assert!(snap.by_pid(id).is_none_or(|p| !p.name.eq_ignore_ascii_case("ping.exe")));
+        // A PID may be reused at once, even by a `ping.exe` of another test, but never with the
+        // same creation time.
+        for key in keys {
+            if let Some(p) = snap.by_pid(key.pid) {
+                assert!(p.key != key, "round {round}: ended process is still listed, {} threads", p.threads);
+                println!("PID {} was reused by {}", key.pid, p.name);
+            }
         }
     }
     for mut c in alive {
