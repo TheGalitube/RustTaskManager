@@ -2,9 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Beta versions look like `0.2.0-beta.1`.
 
-## 0.1.0 – not released yet
+## 0.1.0-beta.1 – 28 December 2026
 
-First version.
+First public beta, for Windows. Not tested yet: installing and uninstalling, replacing Task Manager
+live, features that need administrator rights, and Windows 10.
 
 - Pages: Processes, Performance, App history, Startup apps, Users, Details, Services, Settings
 - Process management: end task and tree, priority, affinity, efficiency mode, wait chain, memory dump,

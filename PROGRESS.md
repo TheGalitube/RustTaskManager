@@ -1,7 +1,7 @@
 # Progress
 
 State on 28 December 2026: version 0.1.0 is complete in code. All tests pass on the development
-computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). Nothing has been released.
+computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). The first beta is 0.1.0-beta.1.
 
 | Phase | State |
 |---|---|
@@ -11,7 +11,7 @@ computer (Windows 11 Pro build 26200, English, Ryzen 7 5800X, RTX 5070). Nothing
 | 4 Details, services, startup, users, history | done |
 | 5 Settings, languages, integration, recovery | done, the live replacement is not tried |
 | 6 Gaming Mode, mini monitor, alerts, extras | done |
-| 7 Measuring, installer, documents, release | done except for the release and the points below |
+| 7 Measuring, installer, documents, release | first beta; the points below are open |
 
 ## Verified
 

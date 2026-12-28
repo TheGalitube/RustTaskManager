@@ -396,13 +396,13 @@ fn cpu(cx: &mut Cx<'_>, ui: &mut Ui, st: &State) {
             ((height - gap * (rows - 1) as f32) / rows as f32).max(28.0).floor(),
         );
         egui::Grid::new("cores").spacing(vec2(gap, gap)).min_col_width(0.0).min_row_height(0.0).show(ui, |ui| {
-            for i in 0..n {
+            for (i, &load) in s.cpu.cores.iter().enumerate() {
                 let lines = [Line::new(Series::Core(i as u16), color)];
                 let spec =
                     Spec { lines: &lines, window: cx.window, max: 100.0, border: color, grid: false, format: &fmt };
                 let r = graph(ui, &cx.p, cell, cx.h, &spec);
                 graph_menu(cx, &r, Some(true), value.clone());
-                r.on_hover_text(format!("{} {i}: {}", t("perf.core"), f.percent(s.cpu.cores[i])));
+                r.on_hover_text(format!("{} {i}: {}", t("perf.core"), f.percent(load)));
                 if i % cols == cols - 1 {
                     ui.end_row();
                 }
