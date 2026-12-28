@@ -137,18 +137,20 @@ impl ProcessEnumerator {
         let mut offset = 0usize;
         loop {
             // SAFETY: the kernel wrote a chain of `Spi` records, each followed by its threads.
+            // With administrator rights a SID and a package name follow as well, so the next
+            // record can start at any even address.
             unsafe {
-                let p = &*base.add(offset).cast::<Spi>();
+                let p = base.add(offset).cast::<Spi>().read_unaligned();
                 let threads_ptr = base.add(offset + size_of::<Spi>());
                 let stride = if self.full { EXTENDED_THREAD_SIZE } else { size_of::<Sti>() };
                 let suspended = p.threads > 0
                     && (0..p.threads as usize).all(|i| {
-                        let t = &*threads_ptr.add(i * stride).cast::<Sti>();
+                        let t = threads_ptr.add(i * stride).cast::<Sti>().read_unaligned();
                         t.state == STATE_WAITING && t.wait_reason == REASON_SUSPENDED
                     });
                 let disk = self.full.then(|| {
                     let d = threads_ptr.add(p.threads as usize * stride).cast::<u64>();
-                    (*d, *d.add(1))
+                    (d.read_unaligned(), d.add(1).read_unaligned())
                 });
                 let name = if p.name.Buffer.is_null() {
                     &[][..]

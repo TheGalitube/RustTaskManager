@@ -201,3 +201,27 @@ fn process_controls_take_effect() {
     c.kill().unwrap();
     c.wait().unwrap();
 }
+
+/// With administrator rights Windows reports physical disk traffic per process.
+#[test]
+fn disk_traffic_per_process() {
+    use std::io::Write;
+    let mut s = Sampler::new(|| {});
+    let d = Demand::default();
+    if !s.sample(&d).has_disk {
+        println!("skipped: needs administrator rights");
+        return;
+    }
+    let path = std::env::temp_dir().join(format!("rtm-disk-{}", std::process::id()));
+    let mut f = std::fs::File::create(&path).unwrap();
+    s.sample(&d);
+    sleep(300);
+    f.write_all(&vec![0xA5u8; 32 << 20]).unwrap();
+    f.sync_all().unwrap();
+    let snap = s.sample(&d);
+    drop(f);
+    let _ = std::fs::remove_file(path);
+    let written = snap.by_pid(std::process::id()).unwrap().disk_rate.unwrap() * snap.interval;
+    println!("reported {:.1} MB of 32 MB", written / f64::from(1 << 20));
+    assert!(written > f64::from(24 << 20) && written < f64::from(200 << 20));
+}
